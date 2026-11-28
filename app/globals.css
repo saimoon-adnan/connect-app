@@ -1373,3 +1373,12 @@ button.sg-row:active,a.sg-row:active{background:var(--nt-line)}
   .auth-page .auth-card{margin:30px auto 20px}
   .auth-page .auth-card h1{font-size:28px}
 }
+
+/* ===== wordmark ===== */
+.brand-wordmark{height:19px;width:auto;display:block;color:inherit;flex:none}
+.auth-wordmark{height:19px;width:auto;display:block;color:inherit}
+.app-shell:not(.dark) .brand{color:#202124}
+@media(max-width:600px){
+  .brand-wordmark{height:16px}
+  .auth-wordmark{height:17px}
+}

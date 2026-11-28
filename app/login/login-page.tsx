@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from "@capacitor/core";
 import Link from "next/link";
 import { ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, Plus, UserRound } from "lucide-react";
+import ConnectWordmark from "../components/ConnectWordmark";
 import { createClient } from "../../lib/supabase/client";
 import { describeError } from "../../lib/errors";
 import { NUB_UNIVERSITY_ID, University, fetchUniversities } from "../../lib/supabase/data";
@@ -239,7 +240,7 @@ export default function LoginPage() {
       <div className="auth-glow auth-glow-one" />
       <div className="auth-glow auth-glow-two" />
       <header className="auth-topbar">
-        <Link href="/" className="auth-brand"><img src={light ? "/connect-mark.svg" : "/connect-mark-light.svg"} alt=""/><span>connect<span>.</span></span></Link>
+        <Link href="/" className="auth-brand"><img src={light ? "/connect-mark.svg" : "/connect-mark-light.svg"} alt=""/><ConnectWordmark className="auth-wordmark"/></Link>
         <Link href="/" className="auth-back"><ArrowLeft size={15}/> Back to CONNECT</Link>
       </header>
       <section className="auth-card">
