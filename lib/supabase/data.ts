@@ -690,7 +690,7 @@ export async function fetchMyPendingRequestIds(profileId: string): Promise<strin
 export async function fetchJoinRequests(groupId: string): Promise<JoinRequest[]> {
   const { data, error } = await createClient()
     .from("group_join_requests")
-    .select("id, message, created_at, profile:profiles(id, display_name, headline, avatar_url, department)")
+    .select("id, message, created_at, profile:profiles!profile_id(id, display_name, headline, avatar_url, department)")
     .eq("group_id", groupId)
     .eq("status", "pending")
     .order("created_at", { ascending: true });

@@ -1382,3 +1382,4 @@ button.sg-row:active,a.sg-row:active{background:var(--nt-line)}
   .brand-wordmark{height:12px}
   .auth-wordmark{height:13px}
 }
+.cs-note-error{color:#e5484d;border-color:rgba(229,72,77,.45);line-height:1.45}
