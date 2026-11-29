@@ -1,0 +1,26 @@
+with open('app/page.tsx', 'r') as f:
+    content = f.read()
+
+# Find the exact position to replace - use byte offsets
+idx = content.find('{(page==="My groups"')
+if idx >= 0:
+    # Find the end of the Saved block
+    idx2 = content.find('{page==="Opportunities"', idx)
+    if idx2 >= 0:
+        old = content[idx:idx2]
+        print("Found old block, length:", len(old))
+        print("First 200:", old[:200])
+        print("Last 200:", old[-200:])
+
+        new = """{(page==="My groups"||page==="Group detail")&&<CampusServers view={page==="Group detail"?"detail":"list"} groups={backendGroups} selected={selectedGroup} posts={backendPosts} renderPost={postCard} authenticated={authenticated} profileId={currentProfileId??null} universityId={currentUniversityId||NUB_UNIVERSITY_ID} universityName={currentUniversityName||"your university"} notify={notify} onOpen={g=>{setSelectedGroup(g);newPage("Group detail")}} onBack={()=>newPage("My groups")} onOpenMember={id=>{if(id===currentProfileId){newPage("My profile");return}setViewingProfileId(id);setViewedProfile(null);setPage("Profile");setMobileMenu(false);window.scrollTo({top:0,behavior:"smooth"})}} onRefresh={async()=>{try{setBackendGroups(await fetchUniversityGroups(currentUniversityId||undefined))}catch{}}} onMembership={(name,isJoined)=>setJoined(list=>isJoined?(list.includes(name)?list:[...list,name]):list.filter(x=>x!==name))} onPost={async(body,file)=>{if(!currentProfileId)throw new Error("Sign in before posting.");const imageUrl=file?await uploadPostImage(file):undefined;await insertPost(currentProfileId,body,currentUniversityId||NUB_UNIVERSITY_ID,imageUrl,"university",selectedGroup?.id);setBackendPosts(await fetchPosts(currentUniversityId||NUB_UNIVERSITY_ID,selectedGroup?.id))}}/>
+{page==="Settings"&&<div className="sg"><section className="sg-card"><h3>Account</h3>{authenticated?<><button className="sg-row" onClick={()=>newPage("My profile")}><Avatar person={currentAccount} size="md"/><span className="sg-text"><b>{currentAccount.name}</b><small>{accountEmail||currentAccount.role}</small></span><ChevronRight size={18}/></button><button className="sg-row" onClick={()=>setModal("Edit profile")}><span className="sg-ico"><UserRound size={18}/></span><span className="sg-text"><b>Edit profile</b><small>Photo, bio, department and links</small></span><ChevronRight size={18}/></button></>:<a className="sg-row" href="/login"><span className="sg-ico"><UserRound size={18}/></span><span className="sg-text"><b>Sign in</b><small>Join your campus community</small></span><ChevronRight size={18}/></a>}</section><section className="sg-card"><h3>Appearance</h3><button className="sg-row" onClick={()=>setDark(value=>{const next=!value;localStorage.setItem("connect-theme",next?"dark":"light");return next})} role="switch" aria-checked={dark}><span className="sg-ico">{dark?<Moon size={18}/>:<Sun size={18}/>}</span><span className="sg-text"><b>Dark mode</b><small>{dark?"On":"Off"}</small></span><span className={`sg-switch ${dark?"on":""}`}><i/></span></button></section><section className="sg-card"><h3>Activity</h3><button className="sg-row" onClick={()=>newPage("Notifications")}><span className="sg-ico"><Bell size={18}/></span><span className="sg-text"><b>Notifications</b><small>Likes, comments and connection requests</small></span><ChevronRight size={18}/></button><button className="sg-row" onClick={()=>newPage("Saved")}><span className="sg-ico"><Bookmark size={18}/></span><span className="sg-text"><b>Saved posts</b><small>Posts you bookmarked</small></span><ChevronRight size={18}/></button><button className="sg-row" onClick={()=>newPage("Messages")}><span className="sg-ico"><Mail size={18}/></span><span className="sg-text"><b>Messages</b><small>Your conversations</small></span><ChevronRight size={18}/></button></section><section className="sg-card"><h3>About</h3><div className="sg-row sg-static"><span className="sg-ico"><Building2 size={18}/></span><span className="sg-text"><b>University</b><small>{currentUniversityName||"Not set"}</small></span></div><div className="sg-row sg-static"><span className="sg-ico"><ShieldCheck size={18}/></span><span className="sg-text"><b>CONNECT</b><small>Version 1.0 · Made for campus communities</small></span></div></section>{authenticated&&<section className="sg-card"><button className="sg-row sg-danger" onClick={handleSignOut}><span className="sg-ico"><LogOut size={18}/></span><span className="sg-text"><b>Sign out</b><small>You can sign back in anytime</small></span></button></section>}</div>}
+{page==="Saved"&&<><button className="button button-light" onClick={()=>newPage("Settings")}><ChevronLeft size={16}/> Settings</button>{savedPosts===null?<div className="card empty-state">Loading…</div>:!authenticated?<div className="card empty-state">Sign in to see your saved posts.</div>:savedPosts.filter(p=>saved.includes(p.id)).length?<>{savedPosts.filter(p=>saved.includes(p.id)).map(postCard)}</>:<div className="card empty-state">No saved posts yet. Tap the bookmark on any post to save it here.</div>}</>}"""
+
+        content = content[:idx] + new + content[idx2:]
+        with open('app/page.tsx', 'w') as f:
+            f.write(content)
+        print("Replacement done!")
+    else:
+        print("Could not find Opportunities block")
+else:
+    print("Could not find My groups block")
