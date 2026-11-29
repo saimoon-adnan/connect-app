@@ -57,7 +57,8 @@ function relationCount(value: unknown): number {
   return record.count ?? 0;
 }
 
-export async function fetchPosts(universityId?: string, groupId?: string): Promise<FeedPost[]> {
+export async function fetchPosts(universityId?: string, groupId?: string, groupIds?: string[]): Promise<FeedPost[]> {
+  if (groupIds && groupIds.length === 0) return [];
   const supabase = createClient();
   const build = (scopeGroups: boolean) => {
     let request = supabase
@@ -73,14 +74,15 @@ export async function fetchPosts(universityId?: string, groupId?: string): Promi
     `)
       .order("created_at", { ascending: false });
     if (universityId) request = request.eq("university_id", universityId);
-    if (scopeGroups) request = groupId ? request.eq("group_id", groupId) : request.is("group_id", null);
+    if (groupIds) request = request.in("group_id", groupIds);
+    else if (scopeGroups) request = groupId ? request.eq("group_id", groupId) : request.is("group_id", null);
     return request;
   };
   let { data, error } = await build(true);
-  if (error && !groupId) ({ data, error } = await build(false));
+  if (error && !groupId && !groupIds) ({ data, error } = await build(false));
   if (error) throw error;
 
-  return (data ?? []).map((row, index) => {
+  const mapped = (data ?? []).map((row, index) => {
     const authorRow = Array.isArray(row.author) ? row.author[0] : row.author;
     const universityRow = authorRow
       ? Array.isArray(authorRow.university)
@@ -108,6 +110,16 @@ export async function fetchPosts(universityId?: string, groupId?: string): Promi
       university: row.university_id ?? undefined,
     };
   });
+
+  if (!groupIds || !mapped.length) return mapped;
+  // Server feed: label each post with the name of the server it belongs to.
+  const [{ data: links }, { data: serverRows }] = await Promise.all([
+    supabase.from("posts").select("id, group_id").in("id", mapped.map((post) => String(post.id))),
+    supabase.from("groups").select("id, name").in("id", groupIds),
+  ]);
+  const serverNames = new Map((serverRows ?? []).map((row) => [row.id as string, row.name as string]));
+  const serverOf = new Map((links ?? []).map((row) => [row.id as string, (row.group_id as string | null) ?? ""]));
+  return mapped.map((post) => ({ ...post, tag: serverNames.get(serverOf.get(String(post.id)) ?? "") ?? post.tag }));
 }
 
 export type PublicProfile = { person: Person; posts: FeedPost[] };
@@ -142,8 +154,18 @@ export async function fetchUniversityGroups(universityId = NUB_UNIVERSITY_ID): P
   if (result.error) result = await query(base);
   if (result.error) throw result.error;
 
-  return ((result.data ?? []) as unknown as GroupRow[]).map((group) => {
-    const count = relationCount(group.members);
+  const groupRows = (result.data ?? []) as unknown as GroupRow[];
+  // Member lists can be private, so counts come from a function that every signed-in user may call.
+  const counts: Record<string, number> = {};
+  try {
+    const { data: countRows, error: countError } = await supabase.rpc("group_member_counts", { group_ids: groupRows.map((group) => group.id) });
+    if (!countError && Array.isArray(countRows)) for (const row of countRows as { group_id: string; member_count: number | string }[]) counts[row.group_id] = Number(row.member_count);
+  } catch {
+    // fall back to the embedded count below
+  }
+
+  return groupRows.map((group) => {
+    const count = counts[group.id] ?? relationCount(group.members);
     return {
       id: group.id,
       name: group.name,

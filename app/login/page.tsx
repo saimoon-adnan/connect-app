@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from "@capacitor/core";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, Plus, UserRound } from "lucide-react";
+import ConnectWordmark from "../components/ConnectWordmark";
 import { createClient } from "../../lib/supabase/client";
 import { describeError } from "../../lib/errors";
 import { NUB_UNIVERSITY_ID, University, fetchUniversities } from "../../lib/supabase/data";
+import { POSSIBLE_MATCH, isConfidentMatch, matchUniversities, prettifyUniversityName } from "../../lib/universityMatch";
 
 type Mode = "signin" | "signup" | "confirm" | "reset" | "update";
 
@@ -33,8 +35,16 @@ async function ensureProfile(user: { id: string; email?: string; user_metadata?:
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "")
     .slice(0, 22);
-  const universityId =
-    (typeof user.user_metadata?.university_id === "string" && user.user_metadata.university_id.trim()) || NUB_UNIVERSITY_ID;
+  let universityId = typeof user.user_metadata?.university_id === "string" ? user.user_metadata.university_id.trim() : "";
+  if (!universityId) {
+    const typedName = typeof user.user_metadata?.university_name === "string" ? user.user_metadata.university_name.trim() : "";
+    if (typedName) {
+      const { data: resolved, error: resolveError } = await supabase.rpc("resolve_university", { p_name: typedName });
+      if (resolveError) throw resolveError;
+      universityId = String(resolved);
+    }
+  }
+  if (!universityId) universityId = NUB_UNIVERSITY_ID;
   const { error: insertError } = await supabase.from("profiles").insert({
     auth_user_id: user.id,
     university_id: universityId,
@@ -50,7 +60,8 @@ async function ensureProfile(user: { id: string; email?: string; user_metadata?:
 export default function LoginPage() {
   const [mode, setMode] = useState<Mode>("signin");
   const [name, setName] = useState("");
-  const [universityId, setUniversityId] = useState("");
+  const [uniText, setUniText] = useState("");
+  const [uniPick, setUniPick] = useState<{ kind: "existing"; id: string; name: string } | { kind: "new" } | null>(null);
   const [universities, setUniversities] = useState<University[]>([]);
   const [department, setDepartment] = useState("");
   const [studyYear, setStudyYear] = useState("");
@@ -62,12 +73,14 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [light, setLight] = useState(false);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
       document.documentElement.classList.add("native-app");
       void SystemBars.setStyle({ bar: SystemBarType.StatusBar, style: SystemBarsStyle.Dark }).catch(() => {});
     }
+    try { setLight(localStorage.getItem("connect-theme") === "light"); } catch {}
     const modeParam = new URLSearchParams(window.location.search).get("mode");
     if (modeParam === "signup") setMode("signup");
     let active = true;
@@ -86,9 +99,25 @@ export default function LoginPage() {
         }
       }
     });
-    fetchUniversities().then(list => { if (active && list.length) { setUniversities(list); setUniversityId(list[0].id); } }).catch(() => {});
+    fetchUniversities().then(list => { if (active && list.length) setUniversities(list); }).catch(() => {});
     return () => { active = false; document.documentElement.classList.remove("native-app"); };
   }, []);
+
+  const uniMatches = useMemo(() => matchUniversities(uniText, universities), [uniText, universities]);
+  const uniConfident = isConfidentMatch(uniMatches);
+  const uniBest = uniMatches[0];
+  const uniSuggestions = uniMatches.filter(match => match.score >= POSSIBLE_MATCH).slice(0, 3);
+  const uniTyped = uniText.trim();
+  const uniNewName = prettifyUniversityName(uniTyped);
+
+  function resolveUniversity(): { id?: string; name?: string; error?: string } {
+    if (uniPick?.kind === "existing") return { id: uniPick.id };
+    if (uniPick?.kind === "new") return uniTyped.length >= 3 ? { name: uniNewName } : { error: "Please type your university name." };
+    if (uniBest && uniConfident) return { id: uniBest.university.id };
+    if (uniBest && uniBest.score >= POSSIBLE_MATCH) return { error: "Tap your university in the suggestions, or choose “Add as new”." };
+    if (uniTyped.length >= 3) return { name: uniNewName };
+    return { error: "Please type your university name." };
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,8 +144,9 @@ export default function LoginPage() {
       }
 
       if (mode === "signup") {
-        if (!universityId) {
-          setError("Please select your university.");
+        const university = resolveUniversity();
+        if (university.error) {
+          setError(university.error);
           return;
         }
         const { data, error: signupError } = await supabase.auth.signUp({
@@ -128,7 +158,8 @@ export default function LoginPage() {
               department: department.trim(),
               study_year: studyYear,
               interests: interests.split(",").map(item => item.trim()).filter(Boolean).slice(0, 10),
-              university_id: universityId,
+              university_id: university.id ?? "",
+              university_name: university.name ?? "",
             },
             emailRedirectTo: `${window.location.origin}/login`,
           },
@@ -205,15 +236,15 @@ export default function LoginPage() {
       : "Sign in to pick up where your community left off.";
 
   return (
-    <main className="auth-page">
+    <main className={`auth-page ${light ? "auth-light" : ""}`}>
       <div className="auth-glow auth-glow-one" />
       <div className="auth-glow auth-glow-two" />
       <header className="auth-topbar">
-        <Link href="/" className="auth-brand"><img src="/connect-mark-light.svg" alt=""/><span>connect<span>.</span></span></Link>
+        <Link href="/" className="auth-brand"><img src={light ? "/connect-mark.svg" : "/connect-mark-light.svg"} alt=""/><ConnectWordmark className="auth-wordmark"/></Link>
         <Link href="/" className="auth-back"><ArrowLeft size={15}/> Back to CONNECT</Link>
       </header>
       <section className="auth-card">
-        <div className="auth-card-mark"><img src="/connect-mark-light.svg" alt=""/></div>
+        <div className="auth-card-mark"><img src={light ? "/connect-mark.svg" : "/connect-mark-light.svg"} alt=""/></div>
         <div className="auth-kicker">YOUR CAMPUS. YOUR NETWORK. YOUR FUTURE.</div>
         <h1>{title}</h1>
         <p className="auth-subtitle">{subtitle}</p>
@@ -241,7 +272,37 @@ export default function LoginPage() {
             <label className="auth-field"><span>Your name</span><div><UserRound size={17}/><input autoComplete="name" value={name} onChange={event => setName(event.target.value)} placeholder="Alex Rahman" required minLength={2}/></div></label>
           )}
           {mode === "signup" && <>
-            <label className="auth-field"><span>University</span><div><select value={universityId} onChange={event => setUniversityId(event.target.value)} required aria-label="University"><option value="">Select your university</option>{universities.map(u => (<option key={u.id} value={u.id}>{u.name}</option>))}</select></div></label>
+            <div className="auth-field auth-uni">
+              <span>University</span>
+              <div><Building2 size={17}/><input
+                value={uniText}
+                autoComplete="off"
+                autoCapitalize="words"
+                spellCheck={false}
+                enterKeyHint="next"
+                aria-label="University"
+                placeholder="Type your university name"
+                required
+                minLength={3}
+                onChange={event => { setUniText(event.target.value); setUniPick(null); }}
+                onBlur={() => { if (!uniPick && uniBest && uniConfident && uniBest.reason !== "exact") setUniText(uniBest.university.name); }}
+              /></div>
+              {uniTyped.length >= 2 && (
+                uniPick?.kind === "existing" || (!uniPick && uniConfident && uniBest) ? (
+                  <p className="auth-uni-ok"><CheckCircle2 size={15}/> {uniPick?.kind === "existing" ? uniPick.name : uniBest!.university.name}</p>
+                ) : uniPick?.kind === "new" || uniSuggestions.length === 0 ? (
+                  <p className="auth-uni-new"><Plus size={15}/> New university: we’ll add “{uniNewName}”.</p>
+                ) : (
+                  <div className="auth-uni-ask">
+                    <small>Did you mean…</small>
+                    {uniSuggestions.map(match => (
+                      <button type="button" key={match.university.id} onClick={() => { setUniText(match.university.name); setUniPick({ kind: "existing", id: match.university.id, name: match.university.name }); }}>{match.university.name}</button>
+                    ))}
+                    <button type="button" className="auth-uni-add" onClick={() => setUniPick({ kind: "new" })}><Plus size={14}/> Add “{uniNewName}” as new</button>
+                  </div>
+                )
+              )}
+            </div>
             <label className="auth-field"><span>Department</span><div><input autoComplete="organization-title" value={department} onChange={event => setDepartment(event.target.value)} placeholder="e.g. Computer Science and Engineering" required minLength={2}/></div></label>
             <label className="auth-field"><span>Study year</span><div><select value={studyYear} onChange={event => setStudyYear(event.target.value)} required aria-label="Study year"><option value="">Select your current year</option><option>1st year</option><option>2nd year</option><option>3rd year</option><option>4th year</option><option>Graduate</option><option>Alumni</option></select></div></label>
             <label className="auth-field"><span>Interests <small>(comma separated)</small></span><div><input value={interests} onChange={event => setInterests(event.target.value)} placeholder="e.g. AI, design, entrepreneurship" required/></div></label>

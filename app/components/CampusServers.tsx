@@ -288,6 +288,7 @@ export default function CampusServers(props: Props) {
   const { view, groups, posts, renderPost, authenticated, profileId, universityId, universityName, notify, onOpen, onBack, onOpenMember, onRefresh, onMembership, onPost } = props;
   const selected = useMemo(() => groups?.find(group => group.id === props.selected?.id) ?? props.selected, [groups, props.selected]);
   const [myIds, setMyIds] = useState<string[]>([]);
+  const [idsLoaded, setIdsLoaded] = useState(false);
   const [listTab, setListTab] = useState<"discover" | "mine">("discover");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
@@ -300,28 +301,32 @@ export default function CampusServers(props: Props) {
   const [actionBusy, setActionBusy] = useState(false);
   const [members, setMembers] = useState<ServerMember[] | null>(null);
   const [form, setForm] = useState<null | "create" | "edit">(null);
+  // Approval-required servers show outsiders the posts only.
+  const locked = view === "detail" && !!selected && idsLoaded && selected.joinMode === "approval" && !myIds.includes(selected.id ?? "") && selected.ownerId !== profileId;
   const [postBody, setPostBody] = useState("");
   const [postImage, setPostImage] = useState<File | null>(null);
   const [posting, setPosting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!profileId) { setMyIds([]); setPendingIds([]); return; }
+    if (!profileId) { setMyIds([]); setPendingIds([]); setIdsLoaded(true); return; }
     let active = true;
-    fetchMyGroupIds(profileId).then(ids => { if (active) setMyIds(ids); }).catch(() => undefined);
+    fetchMyGroupIds(profileId).then(ids => { if (active) { setMyIds(ids); setIdsLoaded(true); } }).catch(() => { if (active) setIdsLoaded(true); });
     fetchMyPendingRequestIds(profileId).then(ids => { if (active) setPendingIds(ids); }).catch(() => undefined);
     return () => { active = false; };
   }, [profileId]);
 
   useEffect(() => { setTab("posts"); setMembers(null); setRequests(null); setManageId(null); setConfirmKey(null); setPostBody(""); setPostImage(null); }, [selected?.id]);
   useEffect(() => { setConfirmKey(null); }, [manageId]);
+  useEffect(() => { if (locked) setTab("posts"); }, [locked, tab]);
 
   useEffect(() => {
     if (view !== "detail" || !selected?.id) return;
+    if (locked) { setMembers([]); return; }
     let active = true;
     fetchGroupMembers(selected.id).then(rows => { if (active) setMembers(rows); }).catch(() => { if (active) setMembers([]); });
     return () => { active = false; };
-  }, [view, selected?.id, selected?.memberCount]);
+  }, [view, selected?.id, selected?.memberCount, locked]);
 
   const myRole = !profileId || !selected ? "" : selected.ownerId === profileId ? "owner" : members?.find(member => member.profileId === profileId)?.role ?? "";
   const isManager = myRole === "owner" || myRole === "admin" || myRole === "moderator";
@@ -535,10 +540,14 @@ export default function CampusServers(props: Props) {
 
       <div className="cs-tabs" role="tablist">
         <button className={tab === "posts" ? "active" : ""} onClick={() => setTab("posts")}><FileText size={16}/> Posts</button>
-        <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageSquare size={16}/> Chat</button>
-        <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}><Users size={16}/> Members</button>
-        {isManager && <button className={tab === "requests" ? "active" : ""} onClick={() => setTab("requests")}><UserCheck size={16}/> Requests{requests && requests.length > 0 ? <em className="cs-count">{requests.length}</em> : null}</button>}
-        <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}><Info size={16}/> About</button>
+        {!locked && (
+          <>
+          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageSquare size={16}/> Chat</button>
+          <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}><Users size={16}/> Members</button>
+          {isManager && <button className={tab === "requests" ? "active" : ""} onClick={() => setTab("requests")}><UserCheck size={16}/> Requests{requests && requests.length > 0 ? <em className="cs-count">{requests.length}</em> : null}</button>}
+          <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}><Info size={16}/> About</button>
+          </>
+        )}
       </div>
 
       {tab === "posts" && (
@@ -557,7 +566,9 @@ export default function CampusServers(props: Props) {
                 }}>{posting ? "Posting..." : "Post"}</button>
               </div>
             </div>
-          ) : <div className="cs-note">Join this server to post. Anyone at your university can read its posts.</div>}
+          ) : locked
+            ? <div className="cs-note cs-note-lock"><Lock size={16}/> <span><b>Approval required.</b> You can read this server&apos;s posts. Request to join to chat, see members and post.</span></div>
+            : <div className="cs-note">Join this server to post. Anyone at your university can read its posts.</div>}
           {posts === null && <div className="cs-empty"><p>Loading posts...</p></div>}
           {posts !== null && posts.length === 0 && <div className="cs-empty"><FileText size={26}/><b>No posts yet</b><p>{isMember ? "Be the first to post in this server." : "Join to start the conversation."}</p></div>}
           {posts?.map(post => renderPost(post))}

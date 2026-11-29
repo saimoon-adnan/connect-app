@@ -1383,3 +1383,4 @@ button.sg-row:active,a.sg-row:active{background:var(--nt-line)}
   .auth-wordmark{height:13px}
 }
 .cs-note-error{color:#e5484d;border-color:rgba(229,72,77,.45);line-height:1.45}
+.cs-note-lock{display:flex;gap:10px;align-items:flex-start;line-height:1.45}.cs-note-lock svg{flex:none;margin-top:2px}
