@@ -647,12 +647,12 @@ export const REPORT_REASONS = [
   { key: "other", label: "Something else" }
 ];
 
-export async function submitReport(args: { reporterId: string, targetType: string, targetId: string, reportedProfileId: string, reason: string, details: string }) {
+export async function submitReport(args: { reporterId: string, targetType: string, targetId: string, reportedProfileId?: string | null, reason: string, details: string }) {
   const { error } = await createClient().from("reports").insert({
     reporter_id: args.reporterId,
     target_type: args.targetType,
     target_id: args.targetId,
-    reported_profile_id: args.reportedProfileId,
+    reported_profile_id: args.reportedProfileId ?? null,
     reason: args.reason,
     details: args.details
   });
@@ -663,27 +663,42 @@ export async function deleteMyAccount() {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
-    const bucket = supabase.storage.from("profile-media");
-    const { data: folders } = await bucket.list(user.id);
-    const removeFolder = async (prefix: string) => {
-      const { data: files } = await bucket.list(prefix);
-      if (files?.length) {
-        for (let i = 0; i < files.length; i += 100) {
-          const batch = files.slice(i, i + 100).map(f => `${prefix}/${f.name}`);
-          await bucket.remove(batch).catch(() => undefined);
+    try {
+      const bucket = supabase.storage.from("profile-media");
+      const removeTree = async (prefix: string) => {
+        let offset = 0;
+        let filesToDelete: string[] = [];
+        while (true) {
+          const { data, error } = await bucket.list(prefix, { limit: 1000, offset });
+          if (error || !data || data.length === 0) break;
+          for (const entry of data) {
+            if (entry.id === null) {
+              await removeTree(`${prefix}/${entry.name}`);
+            } else {
+              filesToDelete.push(`${prefix}/${entry.name}`);
+            }
+          }
+          if (data.length < 1000) break;
+          offset += 1000;
         }
-      }
-    };
-    if (folders) {
-      for (const f of folders) {
-        if (f.id === null) await removeFolder(`${user.id}/${f.name}`);
-      }
+        if (filesToDelete.length > 0) {
+          for (let i = 0; i < filesToDelete.length; i += 100) {
+            const batch = filesToDelete.slice(i, i + 100);
+            await bucket.remove(batch).catch(() => undefined);
+          }
+        }
+      };
+      await removeTree(user.id);
+    } catch {
+      // ignore storage cleanup errors
     }
   }
   const { error: rpcError } = await supabase.rpc("delete_my_account");
   if (rpcError) throw rpcError;
   await supabase.auth.signOut().catch(() => undefined);
 }
+
+// ---------- Campus servers ----------
 export type ServerMember = { profileId: string; name: string; headline: string; avatar: string; department: string; role: string; joinedAt: string };
 export type ServerMessage = { id: string; body: string; createdAt: string; senderId: string; senderName: string; senderAvatar: string };
 
