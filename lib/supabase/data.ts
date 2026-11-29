@@ -57,8 +57,9 @@ function relationCount(value: unknown): number {
   return record.count ?? 0;
 }
 
-export async function fetchPosts(universityId?: string, groupId?: string, groupIds?: string[]): Promise<FeedPost[]> {
+export async function fetchPosts(universityId?: string, groupId?: string, groupIds?: string[], postIds?: string[]): Promise<FeedPost[]> {
   if (groupIds && groupIds.length === 0) return [];
+  if (postIds && postIds.length === 0) return [];
   const supabase = createClient();
   const build = (scopeGroups: boolean) => {
     let request = supabase
@@ -71,18 +72,21 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
       ),
       likes:post_likes(count),
       comments(count)
-    `)
-      .order("created_at", { ascending: false });
-    if (universityId) request = request.eq("university_id", universityId);
-    if (groupIds) request = request.in("group_id", groupIds);
-    else if (scopeGroups) request = groupId ? request.eq("group_id", groupId) : request.is("group_id", null);
+    `);
+    if (postIds) request = request.in("id", postIds);
+    else request = request.order("created_at", { ascending: false });
+    if (!postIds) {
+      if (universityId) request = request.eq("university_id", universityId);
+      if (groupIds) request = request.in("group_id", groupIds);
+      else if (scopeGroups) request = groupId ? request.eq("group_id", groupId) : request.is("group_id", null);
+    }
     return request;
   };
   let { data, error } = await build(true);
-  if (error && !groupId && !groupIds) ({ data, error } = await build(false));
+  if (error && !groupId && !groupIds && !postIds) ({ data, error } = await build(false));
   if (error) throw error;
 
-  const mapped = (data ?? []).map((row, index) => {
+  let mapped = (data ?? []).map((row, index) => {
     const authorRow = Array.isArray(row.author) ? row.author[0] : row.author;
     const universityRow = authorRow
       ? Array.isArray(authorRow.university)
@@ -110,6 +114,12 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
       university: row.university_id ?? undefined,
     };
   });
+
+  if (postIds) {
+    // Sort to match requested order
+    const orderMap = new Map(postIds.map((id, index) => [id, index]));
+    mapped = mapped.sort((a, b) => (orderMap.get(String(a.id)) ?? 0) - (orderMap.get(String(b.id)) ?? 0));
+  }
 
   if (!groupIds || !mapped.length) return mapped;
   // Server feed: label each post with the name of the server it belongs to.
@@ -594,7 +604,86 @@ export async function markNotificationsRead(profileId: string, ids?: string[]) {
   if (error) throw error;
 }
 
-// ---------- Campus servers ----------
+export async function fetchPostById(id: string): Promise<FeedPost | null> {
+  const posts = await fetchPosts(undefined, undefined, undefined, [id]);
+  return posts[0] ?? null;
+}
+
+export async function fetchSavedPosts(profileId: string): Promise<FeedPost[]> {
+  const { data, error } = await createClient().from("saved_posts").select("post_id").eq("profile_id", profileId).order("created_at", { ascending: false });
+  if (error) throw error;
+  const postIds = (data ?? []).map(row => row.post_id as string);
+  if (postIds.length === 0) return [];
+  return fetchPosts(undefined, undefined, undefined, postIds);
+}
+
+export async function fetchBlockedProfiles(profileId: string) {
+  const { data, error } = await createClient().from("user_blocks").select("blocked_id, profile:profiles!blocked_id(id, display_name, avatar_url, headline)").eq("blocker_id", profileId);
+  if (error) throw error;
+  return (data ?? []).map(row => {
+    const profile = Array.isArray(row.profile) ? row.profile[0] : row.profile;
+    return { profileId: row.blocked_id, name: profile?.display_name ?? "CONNECT member", avatar: profile?.avatar_url ?? uniqueAvatarUrl(profile?.display_name ?? "CONNECT member", 0), headline: profile?.headline };
+  });
+}
+
+export async function blockUser(targetProfileId: string) {
+  const { error } = await createClient().rpc("block_user", { target: targetProfileId });
+  if (error) throw error;
+}
+
+export async function unblockUser(profileId: string, targetProfileId: string) {
+  const { error } = await createClient().from("user_blocks").delete().eq("blocker_id", profileId).eq("blocked_id", targetProfileId);
+  if (error) throw error;
+}
+
+export const REPORT_REASONS = [
+  { key: "spam", label: "Spam" },
+  { key: "harassment", label: "Harassment or bullying" },
+  { key: "hate", label: "Hate or abusive content" },
+  { key: "sexual", label: "Nudity or sexual content" },
+  { key: "violence", label: "Violence or threats" },
+  { key: "misinformation", label: "False information" },
+  { key: "scam", label: "Scam or impersonation" },
+  { key: "other", label: "Something else" }
+];
+
+export async function submitReport(args: { reporterId: string, targetType: string, targetId: string, reportedProfileId: string, reason: string, details: string }) {
+  const { error } = await createClient().from("reports").insert({
+    reporter_id: args.reporterId,
+    target_type: args.targetType,
+    target_id: args.targetId,
+    reported_profile_id: args.reportedProfileId,
+    reason: args.reason,
+    details: args.details
+  });
+  if (error && error.code !== "23505") throw error;
+}
+
+export async function deleteMyAccount() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    const bucket = supabase.storage.from("profile-media");
+    const { data: folders } = await bucket.list(user.id);
+    const removeFolder = async (prefix: string) => {
+      const { data: files } = await bucket.list(prefix);
+      if (files?.length) {
+        for (let i = 0; i < files.length; i += 100) {
+          const batch = files.slice(i, i + 100).map(f => `${prefix}/${f.name}`);
+          await bucket.remove(batch).catch(() => undefined);
+        }
+      }
+    };
+    if (folders) {
+      for (const f of folders) {
+        if (f.id === null) await removeFolder(`${user.id}/${f.name}`);
+      }
+    }
+  }
+  const { error: rpcError } = await supabase.rpc("delete_my_account");
+  if (rpcError) throw rpcError;
+  await supabase.auth.signOut().catch(() => undefined);
+}
 export type ServerMember = { profileId: string; name: string; headline: string; avatar: string; department: string; role: string; joinedAt: string };
 export type ServerMessage = { id: string; body: string; createdAt: string; senderId: string; senderName: string; senderAvatar: string };
 
