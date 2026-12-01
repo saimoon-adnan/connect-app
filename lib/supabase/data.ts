@@ -368,23 +368,109 @@ export async function insertMessage(conversationId: string, senderId: string, bo
   if (error) throw error;
 }
 
-export async function fetchUniversityOpportunities(universityId = NUB_UNIVERSITY_ID): Promise<Opportunity[]> {
+export type OpportunityItem = Omit<Opportunity, "id"> & {
+  id: string;
+  createdBy: string | null;
+  createdAt: string;
+  applicationUrl: string | null;
+  deadline: string | null;
+  dbType: string;
+  poster: Person | null;
+};
+
+// UI label -> value stored in opportunities.type (the table check constraint uses "Job").
+export const OPPORTUNITY_TYPES = [
+  { label: "Internship", db: "Internship" },
+  { label: "Full-time", db: "Job" },
+  { label: "Scholarship", db: "Scholarship" },
+  { label: "Competition", db: "Competition" },
+  { label: "Workshop", db: "Workshop" },
+] as const;
+
+export type OpportunityInput = {
+  title: string;
+  company: string;
+  type: string;
+  location: string;
+  description: string;
+  applicationUrl: string;
+  deadline: string;
+};
+
+type OpportunityRow = {
+  id: string;
+  title: string;
+  company: string;
+  type: string;
+  location: string;
+  description: string;
+  application_url: string | null;
+  deadline: string | null;
+  created_by: string | null;
+  created_at: string;
+  poster?: unknown;
+};
+
+const OPPORTUNITY_COLUMNS = "id, title, company, type, location, description, application_url, deadline, created_by, created_at";
+
+export async function fetchUniversityOpportunities(universityId = NUB_UNIVERSITY_ID): Promise<OpportunityItem[]> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("opportunities")
-    .select("id, title, company, type, location, description, created_at")
-    .eq("university_id", universityId)
-    .order("created_at", { ascending: false });
+  const build = (columns: string) => supabase.from("opportunities").select(columns).eq("university_id", universityId).order("created_at", { ascending: false });
+  let result = await build(`${OPPORTUNITY_COLUMNS}, poster:profiles!created_by(id, display_name, headline, avatar_url)`);
+  // If the poster join is unavailable, still show the list without poster details.
+  if (result.error) result = await build(OPPORTUNITY_COLUMNS);
+  if (result.error) throw result.error;
+  return ((result.data ?? []) as unknown as OpportunityRow[]).map((item, index) => {
+    const raw = Array.isArray(item.poster) ? item.poster[0] : item.poster;
+    const profile = raw as { id: string; display_name: string | null; headline: string | null; avatar_url: string | null } | null | undefined;
+    const posterName = profile?.display_name ?? "CONNECT member";
+    return {
+      id: item.id,
+      title: item.title,
+      company: item.company,
+      type: item.type === "Job" ? "Full-time" : item.type,
+      dbType: item.type,
+      location: item.location,
+      detail: item.description,
+      time: relativeTime(item.created_at),
+      createdAt: item.created_at,
+      createdBy: item.created_by,
+      applicationUrl: item.application_url,
+      deadline: item.deadline,
+      poster: profile ? { id: index + 1, profileId: profile.id, isRegistered: true, name: posterName, role: profile.headline ?? "University member", school: "", avatar: profile.avatar_url ?? uniqueAvatarUrl(posterName, index) } : null,
+    };
+  });
+}
+
+function opportunityPayload(input: OpportunityInput) {
+  const type = OPPORTUNITY_TYPES.find((option) => option.label === input.type)?.db ?? "Internship";
+  const deadline = input.deadline ? new Date(`${input.deadline}T23:59:59`).toISOString() : null;
+  return {
+    title: input.title.trim(),
+    company: input.company.trim(),
+    type,
+    location: input.location.trim(),
+    description: input.description.trim(),
+    application_url: input.applicationUrl.trim() || null,
+    deadline,
+  };
+}
+
+export async function createOpportunity(profileId: string, universityId: string, input: OpportunityInput) {
+  const { error } = await createClient().from("opportunities").insert({ ...opportunityPayload(input), created_by: profileId, university_id: universityId });
   if (error) throw error;
-  return (data ?? []).map((item) => ({
-    id: item.id,
-    title: item.title,
-    company: item.company,
-    type: item.type === "Job" ? "Full-time" : item.type,
-    location: item.location,
-    detail: item.description,
-    time: relativeTime(item.created_at),
-  }));
+}
+
+export async function updateOpportunity(opportunityId: string, input: OpportunityInput) {
+  const { data, error } = await createClient().from("opportunities").update(opportunityPayload(input)).eq("id", opportunityId).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("This opportunity could not be updated. You can only edit opportunities you posted.");
+}
+
+export async function deleteOpportunity(opportunityId: string) {
+  const { data, error } = await createClient().from("opportunities").delete().eq("id", opportunityId).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("This opportunity could not be deleted. Run 20261201000100_careers.sql in Supabase, then try again.");
 }
 
 export type EventRecord = {
@@ -459,6 +545,53 @@ export async function fetchMyApplicationOpportunityIds(profileId: string): Promi
   const { data, error } = await createClient().from("opportunity_applications").select("opportunity_id").eq("applicant_id", profileId);
   if (error) throw error;
   return (data ?? []).map(row => row.opportunity_id as string);
+}
+
+export async function fetchMyApplicationStatuses(profileId: string): Promise<Record<string, string>> {
+  const { data, error } = await createClient().from("opportunity_applications").select("opportunity_id, status").eq("applicant_id", profileId);
+  if (error) throw error;
+  const statuses: Record<string, string> = {};
+  for (const row of data ?? []) statuses[row.opportunity_id as string] = row.status as string;
+  return statuses;
+}
+
+export async function withdrawApplication(opportunityId: string, profileId: string) {
+  const { error } = await createClient().from("opportunity_applications").delete().eq("opportunity_id", opportunityId).eq("applicant_id", profileId);
+  if (error) throw error;
+}
+
+export type OpportunityApplicant = { id: string; profileId: string; name: string; headline: string; department: string; avatar: string; status: string; createdAt: string };
+
+export async function fetchOpportunityApplicants(opportunityId: string): Promise<OpportunityApplicant[]> {
+  const { data, error } = await createClient()
+    .from("opportunity_applications")
+    .select("id, status, created_at, applicant:profiles!applicant_id(id, display_name, headline, avatar_url, department)")
+    .eq("opportunity_id", opportunityId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  type Row = { id: string; status: string; created_at: string; applicant: unknown };
+  return ((data ?? []) as unknown as Row[]).flatMap((row, index) => {
+    const raw = Array.isArray(row.applicant) ? row.applicant[0] : row.applicant;
+    const profile = raw as { id: string; display_name: string | null; headline: string | null; avatar_url: string | null; department: string | null } | null;
+    if (!profile) return [];
+    const name = profile.display_name ?? "CONNECT member";
+    return [{ id: row.id, profileId: profile.id, name, headline: profile.headline ?? "", department: profile.department ?? "", avatar: profile.avatar_url ?? uniqueAvatarUrl(name, index), status: row.status, createdAt: row.created_at }];
+  });
+}
+
+export async function fetchApplicationCounts(opportunityIds: string[]): Promise<Record<string, number>> {
+  if (!opportunityIds.length) return {};
+  const { data, error } = await createClient().from("opportunity_applications").select("opportunity_id").in("opportunity_id", opportunityIds);
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of data ?? []) counts[row.opportunity_id as string] = (counts[row.opportunity_id as string] ?? 0) + 1;
+  return counts;
+}
+
+export async function setApplicationStatus(applicationId: string, status: string) {
+  const { data, error } = await createClient().from("opportunity_applications").update({ status }).eq("id", applicationId).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Could not update this application. Run 20261201000100_careers.sql in Supabase, then try again.");
 }
 
 export type PostComment = { id: string; body: string; created_at: string; author: Person };
