@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { ArrowUpRight, Bookmark, BriefcaseBusiness, CalendarClock, Check, Clock3, ExternalLink, Flag, LoaderCircle, Mail, MapPin, Pencil, Plus, Search, Send, Trash2, Users, X } from "lucide-react";
 import { Person } from "../../data/mock";
 import {
-  OPPORTUNITY_TYPES, OpportunityApplicant, OpportunityInput, OpportunityItem, REPORT_REASONS,
+  NUB_UNIVERSITY_ID, OPPORTUNITY_TYPES, OpportunityApplicant, OpportunityInput, OpportunityItem, REPORT_REASONS,
   applyForOpportunity, createOpportunity, deleteOpportunity, fetchApplicationCounts, fetchMyApplicationStatuses,
   fetchOpportunityApplicants, fetchSavedOpportunityIds, fetchUniversityOpportunities, setApplicationStatus,
   setOpportunitySaved, submitReport, updateOpportunity, withdrawApplication,
@@ -23,10 +23,12 @@ type Props = {
 
 const VIEWS = ["All", "Saved", "Applied", "Posted by me"] as const;
 type View = (typeof VIEWS)[number];
+const VIEW_LABELS: Record<View, string> = { All: "All", Saved: "Saved", Applied: "Applied", "Posted by me": "My posts" };
 type SortKey = "newest" | "closing";
 
 const TYPE_FILTERS: string[] = ["All", ...OPPORTUNITY_TYPES.map(type => type.label)];
 const STATUS_LABELS: Record<string, string> = { submitted: "Applied", reviewing: "Under review", accepted: "Accepted", declined: "Not selected" };
+const STATUS_SHORT: Record<string, string> = { submitted: "Applied", reviewing: "In review", accepted: "Accepted", declined: "Declined" };
 const STATUS_ORDER = ["submitted", "reviewing", "accepted", "declined"];
 const DAY = 86_400_000;
 
@@ -152,9 +154,9 @@ function OpportunityForm({ item, onClose, onSubmit }: { item: OpportunityItem | 
         <label className="form-label">Description<textarea value={description} maxLength={4000} rows={6} onChange={e => setDescription(e.target.value)} placeholder="What the role involves, requirements, how to apply..." /></label>
         <div className="career-counter">{description.length}/4000</div>
         {error && <p className="career-form-error" role="alert">{error}</p>}
-        <div className="modal-foot">
-          <span>Published to your university.</span>
-          <span style={{ display: "flex", gap: 8 }}>
+        <div className="career-foot">
+          <span className="career-foot-note">Visible to your university.</span>
+          <span className="career-foot-actions">
             <button type="button" className="button button-light" onClick={onClose}>Cancel</button>
             <button type="submit" className="button button-dark" disabled={saving}>{saving ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}{item ? "Save changes" : "Publish"}</button>
           </span>
@@ -192,10 +194,12 @@ function ApplicantsModal({ item, onClose, onMessage, notify }: { item: Opportuni
             <div className="career-applicant" key={row.id}>
               <img className="avatar sm" src={row.avatar} alt="" />
               <span className="grow"><b>{row.name}</b><small>{[row.headline, row.department].filter(Boolean).join(" · ") || "CONNECT member"} · {new Date(row.createdAt).toLocaleDateString("en", { day: "numeric", month: "short" })}</small></span>
-              <select value={row.status} onChange={e => changeStatus(row, e.target.value)} aria-label={`Status for ${row.name}`}>
-                {STATUS_ORDER.map(status => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
-              </select>
-              <button className="button button-light" onClick={() => onMessage({ id: 0, profileId: row.profileId, isRegistered: true, name: row.name, role: row.headline, school: "", avatar: row.avatar })}><Mail size={14} />Message</button>
+              <span className="career-applicant-actions">
+                <select value={row.status} onChange={e => changeStatus(row, e.target.value)} aria-label={`Status for ${row.name}`}>
+                  {STATUS_ORDER.map(status => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
+                </select>
+                <button className="button button-light" onClick={() => onMessage({ id: 0, profileId: row.profileId, isRegistered: true, name: row.name, role: row.headline, school: "", avatar: row.avatar })}><Mail size={14} />Message</button>
+              </span>
             </div>
           ))}
         </div>
@@ -224,8 +228,9 @@ function ReportModal({ item, profileId, onClose, notify }: { item: OpportunityIt
       <p className="modal-description">{item.title} · {item.company}</p>
       <label className="form-label">Reason<select value={reason} onChange={e => setReason(e.target.value)}><option value="">Select a reason</option>{REPORT_REASONS.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
       <label className="form-label">Details (optional)<textarea value={details} maxLength={500} rows={3} onChange={e => setDetails(e.target.value)} placeholder="What looks wrong with this posting?" /></label>
-      <div className="modal-foot"><span />
-        <span style={{ display: "flex", gap: 8 }}>
+      <div className="career-foot">
+        <span className="career-foot-note" />
+        <span className="career-foot-actions">
           <button className="button button-light" onClick={onClose}>Cancel</button>
           <button className="button button-dark" disabled={!reason || busy} onClick={submit}>Submit report</button>
         </span>
@@ -289,12 +294,12 @@ export default function CareersPage({ authenticated, profileId, universityId, un
   const viewCounts = useMemo(() => {
     const list = items ?? [];
     return {
-      All: list.filter(item => !isClosed(item)).length,
+      All: showClosed ? list.length : list.filter(item => !isClosed(item)).length,
       Saved: list.filter(item => savedIds.includes(item.id)).length,
       Applied: list.filter(item => item.id in statuses).length,
       "Posted by me": list.filter(item => Boolean(profileId) && item.createdBy === profileId).length,
     } as Record<View, number>;
-  }, [items, savedIds, statuses, profileId]);
+  }, [items, savedIds, statuses, profileId, showClosed]);
 
   const filtered = useMemo(() => {
     if (!items) return [];
@@ -362,9 +367,10 @@ export default function CareersPage({ authenticated, profileId, universityId, un
   const submitForm = async (input: OpportunityInput) => {
     if (!profileId) throw new Error("Sign in to post an opportunity.");
     if (form?.itemId) await updateOpportunity(form.itemId, input);
-    else await createOpportunity(profileId, universityId || "00000000-0000-4000-8000-000000000001", input);
+    else await createOpportunity(profileId, universityId || NUB_UNIVERSITY_ID, input);
     await refresh();
     setForm(null);
+    setView("All"); setTypeFilter("All"); setQuery("");
     notify(form?.itemId ? "Opportunity updated" : "Opportunity published");
   };
 
@@ -409,7 +415,7 @@ export default function CareersPage({ authenticated, profileId, universityId, un
           {owner ? (
             <button className="button button-dark" onClick={() => setApplicantsId(item.id)} aria-label="View applicants"><Users size={14} /> Applicants</button>
           ) : status ? (
-            <button className="button button-light" disabled aria-label={STATUS_LABELS[status] ?? "Applied"}><Check size={14} /> {STATUS_LABELS[status] ?? "Applied"}</button>
+            <button className="button button-light" disabled aria-label={STATUS_LABELS[status] ?? "Applied"}><Check size={14} /> {STATUS_SHORT[status] ?? "Applied"}</button>
           ) : (
             <button className="button button-dark" disabled={closed || busy === `apply:${item.id}`} onClick={() => apply(item)} aria-label={closed ? "Closed" : "Apply"}>{closed ? <><CalendarClock size={14} /> Closed</> : <><Send size={14} /> Apply</>}</button>
           )}
@@ -477,17 +483,17 @@ export default function CareersPage({ authenticated, profileId, universityId, un
       </div>
       <div className="discover-tools">
         <div className="search-field"><Search size={17} /><input placeholder="Search roles, companies, locations..." value={query} onChange={e => setQuery(e.target.value)} aria-label="Search opportunities" /></div>
-        <select className="career-sort" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Sort opportunities"><option value="newest">Newest</option><option value="closing">Closing soon</option></select>
+        <select className="career-sort" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Sort opportunities"><option value="newest">Newest</option><option value="closing">Deadline</option></select>
       </div>
       <div className="career-tabs" role="tablist">
         {VIEWS.filter(name => name !== "Posted by me" || authenticated).map(name => (
-          <button key={name} role="tab" aria-selected={view === name} className={`career-tab ${view === name ? "active" : ""}`} onClick={() => setView(name)}>{name}<span>{viewCounts[name]}</span></button>
+          <button key={name} role="tab" aria-selected={view === name} className={`career-tab ${view === name ? "active" : ""}`} onClick={() => setView(name)}>{VIEW_LABELS[name]}<span>{viewCounts[name]}</span></button>
         ))}
       </div>
       <div className="chips">{TYPE_FILTERS.map(type => <button className={typeFilter === type ? "chip active" : "chip"} key={type} onClick={() => setTypeFilter(type)}>{type}</button>)}</div>
       <div className="section-head">
         <div><h2>University opportunities</h2><p>Jobs, internships and more at {universityName || "your university"}</p></div>
-        <button className="button button-dark" onClick={openCreate}><Plus size={15} /> Post opportunity</button>
+        <button className="button career-post-btn" onClick={openCreate}><Plus size={16} /> Post</button>
       </div>
       {view === "All" && <label className="career-switch"><input type="checkbox" checked={showClosed} onChange={e => setShowClosed(e.target.checked)} /> Show closed opportunities</label>}
       <div className="opportunity-list">

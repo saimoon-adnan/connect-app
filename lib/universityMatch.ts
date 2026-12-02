@@ -1,20 +1,36 @@
 // Typo-tolerant university matching used by the sign-up form.
 // No dependencies: normalises text, understands acronyms (NUB, BUET, BRACU...) and
-// scores names with Damerau-Levenshtein, Jaro-Winkler and token overlap.
+// scores names with Damerau-Levenshtein distance and token overlap.
 
 export type UniversityLike = { id: string; name: string };
 export type UniversityMatch<T extends UniversityLike> = { university: T; score: number; reason: "exact" | "acronym" | "similar" };
 
 export const STRONG_MATCH = 0.88;
-export const POSSIBLE_MATCH = 0.66;
+export const POSSIBLE_MATCH = 0.6;
 
 /** True when the best match is clear enough to pick automatically. */
 export function isConfidentMatch<T extends UniversityLike>(matches: UniversityMatch<T>[]): boolean {
   const [top, second] = matches;
   if (!top) return false;
+  // two universities fit almost equally well (same acronym, or the same name in two cities): always ask
+  if (second && top.score < 1 && top.score - second.score < 0.03) return false;
   if (top.score >= STRONG_MATCH) return true;
   return top.score >= 0.8 && top.score - (second?.score ?? 0) >= 0.1;
 }
+
+// Well-known short names that cannot be derived from the official name (key = name without spaces/punctuation).
+const KNOWN_SHORT_NAMES: Record<string, string[]> = {
+  southeastuniversity: ["seu"],
+  hajeemohammaddaneshscienceandtechnologyuniversity: ["hstu"],
+  jagannathuniversity: ["jnu"],
+  jatiyakabikazinazrulislamuniversity: ["jkkniu"],
+  chittagongveterinaryandanimalsciencesuniversity: ["cvasu"],
+  rangamatiscienceandtechnologyuniversity: ["rmstu"],
+  jamalpurscienceandtechnologyuniversity: ["bsfmstu"],
+  gopalganjscienceandtechnologyuniversity: ["bsmrstu"],
+  gazipuragriculturaluniversity: ["bsmrau"],
+  bangladeshmedicaluniversity: ["bsmmu"],
+};
 
 const FILLER = new Set(["the", "of", "and", "for", "at", "in", "a"]);
 // Words that mean "a different kind of institution": typing one that the candidate lacks is a strong signal it is not the same place.
@@ -26,6 +42,7 @@ export function normalizeUniversity(input: string): string {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(/['’`]/g, "")
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
@@ -63,48 +80,21 @@ function editSimilarity(a: string, b: string): number {
   return 1 - osa(a, b) / Math.max(a.length, b.length);
 }
 
-function jaroWinkler(a: string, b: string): number {
-  if (a === b) return 1;
-  if (!a.length || !b.length) return 0;
-  const range = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1);
-  const aMatched = new Array<boolean>(a.length).fill(false);
-  const bMatched = new Array<boolean>(b.length).fill(false);
-  let matches = 0;
-  for (let i = 0; i < a.length; i++) {
-    const start = Math.max(0, i - range);
-    const end = Math.min(b.length - 1, i + range);
-    for (let j = start; j <= end; j++) {
-      if (bMatched[j] || a[i] !== b[j]) continue;
-      aMatched[i] = true;
-      bMatched[j] = true;
-      matches++;
-      break;
-    }
-  }
-  if (!matches) return 0;
-  let transpositions = 0;
-  let k = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (!aMatched[i]) continue;
-    while (!bMatched[k]) k++;
-    if (a[i] !== b[k]) transpositions++;
-    k++;
-  }
-  const jaro = (matches / a.length + matches / b.length + (matches - transpositions / 2) / matches) / 3;
-  let prefix = 0;
-  while (prefix < Math.min(4, a.length, b.length) && a[prefix] === b[prefix]) prefix++;
-  return jaro + prefix * 0.1 * (1 - jaro);
-}
-
 function wordSimilarity(a: string, b: string): number {
   if (a === b) return 1;
   // short words (e.g. "du", "nub") must match closely; do not forgive typos in 2-letter tokens
   if (Math.min(a.length, b.length) <= 2) return 0;
-  return Math.max(editSimilarity(a, b), jaroWinkler(a, b) - 0.04);
+  return Math.min(0.92, editSimilarity(a, b));
 }
 
 /** Possible acronyms for a university name: NUB, BUET, BRACU, DU, NSU ... */
 function acronyms(name: string): string[] {
+  const base = name.split(",")[0];
+  if (base !== name) return [...new Set([...acronymsOf(name), ...acronymsOf(base)])];
+  return acronymsOf(name);
+}
+
+function acronymsOf(name: string): string[] {
   const all = words(name).filter(word => !FILLER.has(word));
   const core = all.filter(word => !UNIVERSITY_WORDS.has(word));
   const initials = (list: string[]) => list.map(word => word[0]).join("");
@@ -132,7 +122,17 @@ function scoreOne(inputNorm: string, inputCore: string[], inputCompact: string, 
   // acronym typed as a single token ("nub", "buet", "bracu")
   const compactInput = inputCompact;
   if (compactInput.length >= 2 && compactInput.length <= 8 && !inputNorm.includes(" ")) {
-    if (acronyms(name).includes(compactInput)) return { score: 0.96, reason: "acronym" };
+    if (acronyms(name).includes(compactInput) || (KNOWN_SHORT_NAMES[nameNorm.replace(/ /g, "")] ?? []).includes(compactInput)) return { score: 0.96, reason: "acronym" };
+  }
+
+  // acronym followed by a place, e.g. "baust khulna" or "nubt khulna"
+  const inputWords = inputNorm.split(" ");
+  if (inputWords.length >= 2 && inputWords[0].length >= 2 && inputWords[0].length <= 8) {
+    const place = inputWords.slice(1);
+    const nameWords = new Set(words(name));
+    if ((acronyms(name).includes(inputWords[0]) || (KNOWN_SHORT_NAMES[nameNorm.replace(/ /g, "")] ?? []).includes(inputWords[0])) && place.every(word => nameWords.has(word))) {
+      return { score: 0.97, reason: "acronym" };
+    }
   }
 
   if (!inputCoreJoined) return { score: editSimilarity(inputNorm, nameNorm) * 0.6, reason: "similar" };
@@ -141,10 +141,7 @@ function scoreOne(inputNorm: string, inputCore: string[], inputCompact: string, 
   const compactNameCore = nameCoreJoined.replace(/ /g, "");
 
   // whole-string similarity on identity words only (typos, missing spaces)
-  let best = Math.max(
-    editSimilarity(compactCore, compactNameCore),
-    jaroWinkler(compactCore, compactNameCore) - 0.03,
-  );
+  let best = editSimilarity(compactCore, compactNameCore);
 
   // token overlap: every typed word finds its closest word in the name and vice versa
   if (inputCore.length && nameCore.length) {
@@ -154,7 +151,7 @@ function scoreOne(inputNorm: string, inputCore: string[], inputCompact: string, 
     const f = precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall);
     best = Math.max(best, f);
     // typed a clear prefix/subset of the name ("north south", "northern") -> good but not exact
-    if (precision >= 0.92 && recall < 0.92) best = Math.max(best, 0.7 + 0.18 * recall);
+    if (precision >= 0.85 && recall < 0.92) best = Math.max(best, 0.7 + 0.18 * recall);
   }
 
   // user typed a long-enough fragment of the name

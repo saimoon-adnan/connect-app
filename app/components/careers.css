@@ -1,46 +1,104 @@
-/* Careers page. Neutral colours so it works in both light and dark themes. */
-.career-sort{height:36px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:7px;background:color-mix(in srgb,currentColor 5%,transparent);color:inherit;padding:0 10px;font-size:11px}
-.career-sort option{color:#222}
-.career-tabs{display:flex;gap:4px;padding:3px;border-radius:10px;background:color-mix(in srgb,currentColor 7%,transparent);width:fit-content;max-width:100%;overflow:auto;scrollbar-width:none;margin:2px 0 4px}
-.career-tab{height:30px;padding:0 12px;border-radius:8px;font-size:11px;font-weight:600;color:inherit;opacity:.65;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.career-tab span{font-size:9px;opacity:.8;border-radius:10px;padding:1px 6px;background:color-mix(in srgb,currentColor 12%,transparent)}
-.career-tab.active{opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}
-.career-switch{display:inline-flex;align-items:center;gap:7px;font-size:10px;opacity:.75;cursor:pointer;margin:0 0 10px}
-.career-link{font:inherit;color:inherit;text-align:left;cursor:pointer;padding:0}
+/* ==========================================================================
+   Careers page (cards, toolbar, popups). Uses the app's glass variables
+   (--gl-*) with neutral fallbacks so it works in light and dark themes.
+   ========================================================================== */
+
+/* ---- toolbar: sort, tabs, switch, post button ---- */
+.discover-tools .career-sort{flex:none;min-width:112px;height:48px;border-radius:999px;border:1px solid var(--gl-line,rgba(128,128,128,.25));background:var(--gl-in,rgba(128,128,128,.1));color:var(--gl-ink,inherit);padding:0 14px;font-size:15px;font-family:inherit}
+.discover-tools .career-sort option{color:#222}
+.career-tabs{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--gl-in,rgba(128,128,128,.1));border:1px solid var(--gl-line,rgba(128,128,128,.2));width:100%;overflow-x:auto;scrollbar-width:none;margin:2px 0 12px}
+.career-tabs::-webkit-scrollbar{display:none}
+.career-tab{flex:1 0 auto;height:38px;padding:0 10px;border-radius:999px;border:0;background:transparent;font-size:13px;font-weight:600;color:var(--gl-sub,inherit);display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer}
+.career-tab span{font-size:10px;min-width:18px;height:18px;padding:0 5px;border-radius:10px;display:inline-grid;place-items:center;background:color-mix(in srgb,currentColor 12%,transparent)}
+.career-tab.active{background:var(--gl-card,#fff);color:var(--gl-ink,#222);box-shadow:0 1px 6px rgba(0,0,0,.14)}
+.app-shell:not(.dark) .career-tab.active{background:#fff}
+.career-switch{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--gl-sub,inherit);margin:0 0 14px;cursor:pointer}
+.career-switch input{width:20px;height:20px;flex:none;accent-color:var(--gl-btn,#222)}
+.button.career-post-btn{flex:none;min-height:44px;padding:0 16px;border-radius:14px;border:0;background:var(--gl-btn,#222);color:var(--gl-btn-ink,#fff);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.app-shell.dark .button.career-post-btn{background:#f2f2f2;color:#161619}
+.app-shell:has(.opportunity-banner) .section-head{gap:12px}
+.app-shell:has(.opportunity-banner) .section-head>div{min-width:0}
+
+/* ---- cards ---- */
+.career-link{font:inherit;color:inherit;text-align:left;cursor:pointer;padding:0;border:0;background:none}
 .career-link:hover{text-decoration:underline}
-.career-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.career-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .opportunity-card.is-closed{opacity:.62}
 .career-deadline.soon{color:#c28a2b}
 .career-deadline.closed{color:#c75a5a}
-.career-flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-.career-status{font-size:9px;font-weight:600;border-radius:12px;padding:3px 8px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);opacity:.9}
+.career-flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.career-status{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
 .career-status.submitted,.career-status.reviewing{color:#c28a2b;border-color:#c28a2b66}
 .career-status.accepted{color:#3f8f58;border-color:#3f8f5866}
 .career-status.declined{color:#c75a5a;border-color:#c75a5a66}
-.career-skeleton{height:104px;border-radius:10px;background:linear-gradient(90deg,color-mix(in srgb,currentColor 5%,transparent),color-mix(in srgb,currentColor 11%,transparent),color-mix(in srgb,currentColor 5%,transparent));background-size:200% 100%;animation:career-shimmer 1.3s linear infinite}
+.career-skeleton{height:150px;border-radius:24px;background:linear-gradient(90deg,color-mix(in srgb,currentColor 5%,transparent),color-mix(in srgb,currentColor 11%,transparent),color-mix(in srgb,currentColor 5%,transparent));background-size:200% 100%;animation:career-shimmer 1.3s linear infinite}
 @keyframes career-shimmer{to{background-position:-200% 0}}
-.career-error{display:grid;gap:10px;justify-items:center;text-align:center;padding:26px 16px}
-.careers-modal{max-height:90dvh;overflow:auto}
-.careers-modal-wide{width:min(640px,100%)}
-.career-detail-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.career-detail-company{font-weight:700;font-size:13px;margin:0 0 10px}
-.career-detail-meta{display:grid;gap:7px;font-size:11px;opacity:.8;margin-bottom:14px}
-.career-detail-meta span{display:flex;align-items:center;gap:6px}
-.career-detail-desc{white-space:pre-wrap;line-height:1.7;font-size:12px;margin:0 0 14px;overflow-wrap:anywhere}
-.career-poster{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;background:color-mix(in srgb,currentColor 6%,transparent);margin-bottom:14px}
-.career-poster b{font-size:11px;display:block}
-.career-poster small{font-size:10px;opacity:.7}
-.career-actions-row{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding-top:14px}
-.careers-modal a.button{text-decoration:none}
-.career-form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.career-form-error{color:#c75a5a;font-size:11px;margin:4px 0 0}
-.career-counter{font-size:9px;opacity:.6;text-align:right}
-.career-applicants{display:grid;gap:10px;max-height:52dvh;overflow:auto}
-.career-applicant{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;border:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.career-applicant .grow b{display:block;font-size:11px}
-.career-applicant .grow small{font-size:10px;opacity:.7}
-.career-applicant select{height:32px;border-radius:7px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:transparent;color:inherit;font-size:11px;padding:0 6px}
-.career-applicant select option{color:#222}
-@media(max-width:600px){.career-form-row{grid-template-columns:1fr}.career-applicant{flex-wrap:wrap}.career-sort{height:42px;font-size:12px}}
+.career-error{display:grid;gap:12px;justify-items:center;text-align:center;padding:26px 16px}
 .spin{animation:career-spin .9s linear infinite}
 @keyframes career-spin{to{transform:rotate(360deg)}}
+
+/* Card buttons. The old phone rules (column-reverse, 30-36px square, font-size 0)
+   fight the glass layout, so they are overridden here with higher specificity. */
+.app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:8px}
+.app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions .icon-btn{order:3;width:44px;height:44px;min-height:44px;flex:none;border-radius:50%}
+.app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions .button{order:1;width:auto;height:44px;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;gap:6px;white-space:nowrap;flex:0 0 auto;justify-content:center}
+.app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions .button svg{width:16px;height:16px;flex:none}
+@media(max-width:1100px){
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card{display:grid;grid-template-columns:52px minmax(0,1fr);column-gap:14px;row-gap:14px;align-items:start}
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card>.company-mark{grid-column:1;grid-row:1}
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card>.opportunity-info{grid-column:2;grid-row:1;min-width:0}
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card>.opportunity-actions{grid-column:1/-1;grid-row:2;width:100%}
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions .button{flex:1 1 0;min-width:0;padding:0 10px}
+}
+@media(max-width:380px){
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions{gap:6px}
+  .app-shell:not(.x):has(.opportunity-banner) .opportunity-card .opportunity-actions .button{font-size:13px;padding:0 8px;gap:4px}
+}
+
+/* ---- popups ---- */
+@media(min-width:821px){.app-shell .modal.careers-modal-wide{width:min(640px,100%)}}
+.app-shell .modal.careers-modal .modal-head>div{min-width:0}
+.app-shell .modal.careers-modal .modal-head h2{overflow-wrap:anywhere}
+.app-shell .modal.careers-modal .form-label textarea{height:150px;min-height:120px;resize:vertical}
+.app-shell .modal.careers-modal .form-label input[type=date]{appearance:none;-webkit-appearance:none;min-height:50px;width:100%;min-width:0}
+.career-form-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.career-form-error{color:#c75a5a;font-size:14px;margin:6px 0 0}
+.career-counter{font-size:12px;color:var(--gl-sub,inherit);text-align:right;margin-top:-6px}
+.career-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--gl-line,rgba(128,128,128,.25));padding-top:14px;margin-top:14px}
+.career-foot-note{font-size:13px;color:var(--gl-sub,inherit)}
+.career-foot-actions{display:flex;gap:10px}
+.career-detail-tags{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.career-detail-company{font-size:17px;font-weight:700;margin:0 0 10px;color:var(--gl-ink,inherit)}
+.career-detail-meta{display:grid;gap:10px;font-size:14px;color:var(--gl-sub,inherit);margin-bottom:16px}
+.career-detail-meta span{display:flex;align-items:center;gap:8px}
+.career-detail-meta svg{flex:none}
+.career-detail-desc{white-space:pre-wrap;line-height:1.65;font-size:15px;margin:0 0 16px;overflow-wrap:anywhere;color:var(--gl-ink,inherit)}
+.career-poster{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:var(--gl-in,rgba(128,128,128,.1));border:1px solid var(--gl-line,rgba(128,128,128,.2));margin-bottom:16px}
+.career-poster .avatar.sm{width:40px;height:40px}
+.career-poster b{font-size:15px;display:block;color:var(--gl-ink,inherit)}
+.career-poster small{font-size:13px;color:var(--gl-sub,inherit)}
+.career-actions-row{display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid var(--gl-line,rgba(128,128,128,.25));padding-top:16px}
+.career-actions-row .button{flex:1 1 auto;justify-content:center;gap:7px}
+.careers-modal a.button{text-decoration:none}
+.career-applicants{display:grid;gap:12px;max-height:56dvh;overflow:auto}
+.career-applicant{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px 12px;align-items:center;padding:12px;border-radius:18px;border:1px solid var(--gl-line,rgba(128,128,128,.2));background:var(--gl-in,rgba(128,128,128,.08))}
+.career-applicant .avatar.sm{width:44px;height:44px}
+.career-applicant .grow b{display:block;font-size:15px;color:var(--gl-ink,inherit)}
+.career-applicant .grow small{display:block;font-size:13px;color:var(--gl-sub,inherit);overflow-wrap:anywhere}
+.career-applicant-actions{display:flex;gap:8px;align-items:center}
+.career-applicant select{height:44px;border-radius:12px;border:1px solid var(--gl-line,rgba(128,128,128,.25));background:var(--gl-in,transparent);color:var(--gl-ink,inherit);font-size:16px;padding:0 10px;font-family:inherit}
+.career-applicant select option{color:#222}
+@media(max-width:600px){
+  .career-form-row{grid-template-columns:1fr}
+  .career-foot{flex-direction:column-reverse;align-items:stretch}
+  .career-foot-note:empty{display:none}
+  .career-foot-note{text-align:center}
+  .career-foot-actions .button{flex:1;justify-content:center}
+  .career-actions-row .button{flex:1 1 calc(50% - 5px)}
+  .career-actions-row>.button:first-child{flex-basis:100%}
+  .career-applicant{grid-template-columns:44px minmax(0,1fr)}
+  .career-applicant-actions{grid-column:1/-1}
+  .career-applicant-actions select{flex:1;min-width:0}
+  .career-applicant-actions .button{flex:1;justify-content:center}
+}
+.career-detail-tags .type-tag{font-size:12px;padding:4px 10px}
