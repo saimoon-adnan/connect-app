@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
+import {useRouter} from "next/navigation";
 import {Capacitor,SystemBars,SystemBarsStyle,SystemBarType} from "@capacitor/core";
 import {Bell,Bookmark,BriefcaseBusiness,Building2,CalendarDays,Check,ChevronDown,ChevronRight,CircleHelp,Compass,Ellipsis,FileText,Filter,Flame,Flag,Heart,Home,Image as ImageIcon,Link as LinkIcon,Mail,Menu,MessageCircle,MessageSquare,MoreHorizontal,Plus,Search,Send,Settings,Share2,ShieldCheck,Sparkles,Users,UserMinus,UserRound,UserPlus,Video, X, GraduationCap, MapPin, Clock3, ArrowUpRight, Hash, Camera, CheckCheck, Phone, Smile, Paperclip, Mic, Globe2, Sun, LogOut, Moon, ThumbsUp, ChartNoAxesColumnIncreasing, MessageSquareText, ChevronLeft, ExternalLink, Briefcase, CirclePlus, BellRing, Phone as PhoneIcon, Video as VideoIcon, Info as InfoIcon} from "lucide-react";
 import {Person,FeedPost,UniversityGroup,Opportunity} from "../data/mock";
@@ -194,6 +195,7 @@ async function fetchProfileExtras(profileId: string): Promise<ProfileExtras> {
   return { department: row?.department ?? "", studyYear: row?.study_year ?? "", interests: row?.interests ?? [], memberType: row?.member_type === "alumni" ? "alumni" : "student", links };
 }
 function App(){
+ const router=useRouter();
  const [page,setPage]=useState<Page>("Home"),[tab,setTab]=useState("My university"),[query,setQuery]=useState(""),[liked,setLiked]=useState<(number|string)[]>([]),[saved,setSaved]=useState<(number|string)[]>([]),[followed,setFollowed]=useState<(number|string)[]>([]),[joined,setJoined]=useState<string[]>([]),[modal,setModal]=useState(""),[toast,setToast]=useState(""),[message,setMessage]=useState(""),[dark,setDark]=useState(true),[mobileMenu,setMobileMenu]=useState(false),[filter,setFilter]=useState("All");
  const [backendPosts,setBackendPosts]=useState<FeedPost[]|null>(null),[backendGroups,setBackendGroups]=useState<UniversityGroup[]|null>(null),[backendOpportunities,setBackendOpportunities]=useState<Opportunity[]|null>(null),[backendEvents,setBackendEvents]=useState<EventRecord[]|null>(null),[backendPeople,setBackendPeople]=useState<Person[]|null>(null),[authenticated,setAuthenticated]=useState(false),[currentProfileId,setCurrentProfileId]=useState<string|null>(null),[currentAccount,setCurrentAccount]=useState<Person>(demoAccount),[currentUniversityId,setCurrentUniversityId]=useState<string|null>(null),[currentUniversityName,setCurrentUniversityName]=useState<string>("");
  const [profileMenuOpen,setProfileMenuOpen]=useState(false);
@@ -265,9 +267,9 @@ useEffect(()=>{if(!currentProfileId)return;let active=true;fetchConnectionStatus
      supabase.auth.getSession().then(({data})=>{
          if(!data.session){
              const hasAccount=localStorage.getItem("connect_has_account")==="1";
-             window.location.replace((Capacitor.isNativePlatform()?"/login/index.html":"/login/")+(hasAccount?"":"?mode=signup"));
+             router.replace("/login/"+(hasAccount?"":"?mode=signup"));
          }else setAuthChecked(true);
-     }).catch(()=>{window.location.replace(Capacitor.isNativePlatform()?"/login/index.html":"/login/")});
+     }).catch(()=>{router.replace("/login/")});
   },[]);
 
  const notify=(s:string)=>{setToast(s);setTimeout(()=>setToast(""),2300)};
