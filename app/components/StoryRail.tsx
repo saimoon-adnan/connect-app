@@ -1,14 +1,52 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { ChangeEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { Person } from "../../data/mock";
-import { CampusStory, deleteCampusStory, fetchCampusStories, insertCampusStory } from "../../lib/supabase/data";
 import { createClient } from "../../lib/supabase/client";
 
-function initialsAvatar(person: Person) {
-  return person.avatar || "/connect-mark.svg";
+type StoryItem = {
+  id: string;
+  authorId: string;
+  imageUrl: string;
+  createdAt: string;
+  expiresAt: string;
+  author: { name: string; avatar: string };
+};
+
+type StoryRow = {
+  id: string;
+  author_id: string;
+  image_url: string;
+  created_at: string;
+  expires_at: string;
+  author: { id?: string; display_name?: string; avatar_url?: string | null } | { id?: string; display_name?: string; avatar_url?: string | null }[] | null;
+};
+
+const STORAGE_MARKER = "/storage/v1/object/public/profile-media/";
+
+function initialsAvatar(name: string, seed: number) {
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "C";
+  const tone = (seed * 37) % 28 + 32;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="50" fill="hsl(230 5% ${tone}%)"/><text x="50" y="57" text-anchor="middle" dominant-baseline="middle" font-family="Arial" font-size="32" font-weight="700" fill="#fff">${initials}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+async function loadStories(universityId?: string | null): Promise<StoryItem[]> {
+  const supabase = createClient();
+  let request = supabase.from("stories")
+    .select("id,author_id,image_url,created_at,expires_at,author:profiles!stories_author_id_fkey!inner(id,display_name,avatar_url,university_id)")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false });
+  if (universityId) request = request.eq("author.university_id", universityId);
+  const { data, error } = await request;
+  if (error) throw error;
+  return ((data ?? []) as unknown as StoryRow[]).flatMap((row, index) => {
+    const author = Array.isArray(row.author) ? row.author[0] : row.author;
+    if (!author) return [];
+    const name = author.display_name ?? "CONNECT member";
+    return [{ id: row.id, authorId: row.author_id, imageUrl: row.image_url, createdAt: row.created_at, expiresAt: row.expires_at, author: { name, avatar: author.avatar_url ?? initialsAvatar(name, index) } }];
+  });
 }
 
 export default function StoryRail({ profileId, account, authenticated, onNotice, universityId }: {
@@ -16,26 +54,18 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
   account: Person;
   authenticated: boolean;
   onNotice: (message: string) => void;
-  universityId: string | null;
+  universityId?: string | null;
 }) {
-  const [stories, setStories] = useState<CampusStory[]>([]);
+  const [stories, setStories] = useState<StoryItem[]>([]);
   const [selectedAuthor, setSelectedAuthor] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [seen, setSeen] = useState<Record<string, string>>({});
-  useEffect(() => { try { setSeen(JSON.parse(localStorage.getItem("connect_seen_stories") || "{}")); } catch {} }, []);
-  const latestOf = (rows: CampusStory[]) => rows.reduce((a, b) => (new Date(b.createdAt) > new Date(a.createdAt) ? b : a), rows[0]);
-  function markSeen(authorId: string, rows: CampusStory[]) {
-    const next = { ...seen, [authorId]: latestOf(rows).id };
-    setSeen(next);
-    try { localStorage.setItem("connect_seen_stories", JSON.stringify(next)); } catch {}
-  }
 
   async function refresh() {
     if (!authenticated) { setStories([]); setLoading(false); return; }
-    try { setStories(await fetchCampusStories(universityId || undefined)); }
+    try { setStories(await loadStories(universityId)); }
     catch { onNotice("Could not load campus stories. Run the stories migration first."); }
     finally { setLoading(false); }
   }
@@ -44,29 +74,27 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
     void refresh();
     const timer = window.setInterval(() => { void refresh(); }, 60_000);
     return () => window.clearInterval(timer);
-  }, [profileId, authenticated]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileId, authenticated, universityId]);
 
+  // one list per author, oldest first so the viewer plays them in order
   const groupedStories = useMemo(() => {
-    const map = new Map<string, CampusStory[]>();
+    const map = new Map<string, StoryItem[]>();
     for (const story of stories) map.set(story.authorId, [...(map.get(story.authorId) ?? []), story]);
+    for (const rows of map.values()) rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return map;
   }, [stories]);
-  const otherAuthors = [...groupedStories.entries()].filter(([authorId]) => authorId !== profileId);
+  const otherAuthors = [...groupedStories.entries()]
+    .filter(([authorId]) => authorId !== profileId)
+    .sort((a, b) => b[1][b[1].length - 1].createdAt.localeCompare(a[1][a[1].length - 1].createdAt));
   const ownStories = profileId ? groupedStories.get(profileId) ?? [] : [];
+  const ownLatest = ownStories[ownStories.length - 1];
   const activeStories = selectedAuthor ? groupedStories.get(selectedAuthor) ?? [] : [];
   const activeStory = activeStories[selectedIndex];
 
-  const authorOrder = [...(ownStories.length && profileId ? [profileId] : []), ...otherAuthors.map(([id]) => id)];
-  function openAuthor(id: string) { const rows = groupedStories.get(id); if (!rows) return; markSeen(id, rows); setSelectedAuthor(id); setSelectedIndex(0); }
-  function goNext() {
-    if (selectedIndex < activeStories.length - 1) { setSelectedIndex(selectedIndex + 1); return; }
-    const at = selectedAuthor ? authorOrder.indexOf(selectedAuthor) : -1;
-    if (at >= 0 && at < authorOrder.length - 1) openAuthor(authorOrder[at + 1]); else setSelectedAuthor(null);
-  }
-  function goPrev() {
-    if (selectedIndex > 0) { setSelectedIndex(selectedIndex - 1); return; }
-    const at = selectedAuthor ? authorOrder.indexOf(selectedAuthor) : -1;
-    if (at > 0) openAuthor(authorOrder[at - 1]);
+  function pickImage() {
+    if (!authenticated) { onNotice("Sign in to share a story."); return; }
+    inputRef.current?.click();
   }
 
   async function uploadStory(event: ChangeEvent<HTMLInputElement>) {
@@ -86,7 +114,8 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
       const { error: uploadError } = await supabase.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: false });
       if (uploadError) throw uploadError;
       const url = supabase.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
-      await insertCampusStory(profileId, url);
+      const { error: insertError } = await supabase.from("stories").insert({ author_id: profileId, image_url: url });
+      if (insertError) throw insertError;
       await refresh();
       onNotice("Your story is live for 24 hours.");
     } catch (cause) {
@@ -97,7 +126,11 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
   async function removeStory() {
     if (!activeStory || activeStory.authorId !== profileId) return;
     try {
-      await deleteCampusStory(activeStory.id, activeStory.imageUrl);
+      const supabase = createClient();
+      const { error } = await supabase.from("stories").delete().eq("id", activeStory.id);
+      if (error) throw error;
+      const objectPath = activeStory.imageUrl.split(STORAGE_MARKER)[1];
+      if (objectPath) await supabase.storage.from("profile-media").remove([decodeURIComponent(objectPath)]).catch(() => undefined);
       const next = activeStories.filter(story => story.id !== activeStory.id);
       setStories(rows => rows.filter(story => story.id !== activeStory.id));
       if (next.length) setSelectedIndex(Math.min(selectedIndex, next.length - 1));
@@ -106,28 +139,45 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
     } catch { onNotice("Could not delete story."); }
   }
 
+  function openAuthor(authorId: string) { setSelectedAuthor(authorId); setSelectedIndex(0); }
+  function activate(event: KeyboardEvent<HTMLDivElement>, action: () => void) {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); action(); }
+  }
+
   return <>
     <section className="stories">
       <div className="stories-head"><b>University stories</b><span>{loading ? "Loading…" : "24 hours"}</span></div>
-      <div className="stories-row">
-        <div className="ig-item">
-          <div className="ig-wrap">
-            <button className={`ig-ring ${ownStories.length ? (profileId && seen[profileId] === latestOf(ownStories).id ? "is-seen" : "") : "ig-none"}`} aria-label={ownStories.length ? "View your story" : "Add story"} onClick={() => { if (ownStories.length && profileId) { markSeen(profileId, ownStories); setSelectedAuthor(profileId); setSelectedIndex(0); } else if (authenticated) inputRef.current?.click(); else onNotice("Sign in to share a story."); }}>
-              <img src={initialsAvatar(account)} alt="" loading="lazy"/>
+      <div className="story-rail">
+        <div className="story-wrap">
+          <div className={ownLatest ? "story-pill has-story" : "story-pill story-pill-add"} role="button" tabIndex={0}
+            aria-label={ownLatest ? "View your story" : "Add a story"}
+            onClick={() => ownLatest && profileId ? openAuthor(profileId) : pickImage()}
+            onKeyDown={event => activate(event, () => ownLatest && profileId ? openAuthor(profileId) : pickImage())}>
+            {ownLatest ? <img className="story-bg" src={ownLatest.imageUrl} alt="" loading="lazy" decoding="async"/> : <Plus className="story-add-icon" size={30}/>}
+            <img className="story-avatar" src={account.avatar || initialsAvatar(account.name, 0)} alt=""/>
+            <button type="button" className="story-plus" aria-label="Add a story" disabled={uploading}
+              onClick={event => { event.stopPropagation(); pickImage(); }}>
+              {uploading ? <LoaderCircle size={13}/> : <Plus size={13}/>}
             </button>
-            <button className="ig-plus" aria-label="Add story" disabled={uploading} onClick={() => authenticated ? inputRef.current?.click() : onNotice("Sign in to share a story.")}>{uploading ? <LoaderCircle size={13}/> : <Plus size={15}/>}</button>
           </div>
-          <span className="ig-name">{ownStories.length ? "Your story" : "You"}</span>
+          <span className="story-name">{ownLatest ? "Your story" : "Add story"}</span>
         </div>
-        {otherAuthors.map(([authorId, rows]) => { const isSeen = seen[authorId] === latestOf(rows).id; return <div className="ig-item" key={authorId}>
-          <div className="ig-wrap"><button className={`ig-ring ${isSeen ? "is-seen" : ""}`} aria-label={`${rows[0].author.name}'s story`} onClick={() => { markSeen(authorId, rows); setSelectedAuthor(authorId); setSelectedIndex(0); }}><img src={rows[0].author.avatar || "/connect-mark.svg"} alt="" loading="lazy"/></button></div>
-          <span className="ig-name">{rows[0].author.name.split(" ")[0]}</span>
-        </div>; })}
-        {!loading && !otherAuthors.length && <span className="muted tiny story-empty">No campus stories yet. Share the first one.</span>}
+        {otherAuthors.map(([authorId, rows]) => {
+          const latest = rows[rows.length - 1];
+          return <div className="story-wrap" key={authorId}>
+            <div className="story-pill has-story" role="button" tabIndex={0} aria-label={`${rows[0].author.name}'s story`}
+              onClick={() => openAuthor(authorId)} onKeyDown={event => activate(event, () => openAuthor(authorId))}>
+              <img className="story-bg" src={latest.imageUrl} alt="" loading="lazy" decoding="async"/>
+              <img className="story-avatar" src={rows[0].author.avatar} alt=""/>
+            </div>
+            <span className="story-name">{rows[0].author.name.split(" ")[0]}</span>
+          </div>;
+        })}
+        {!loading && !otherAuthors.length && <span className="story-hint">No campus stories yet. Share the first one.</span>}
       </div>
       <input ref={inputRef} className="story-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={uploadStory}/>
     </section>
-    {activeStory && typeof document !== "undefined" && createPortal(<div className="story-viewer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedAuthor(null); }}>
+    {activeStory && <div className="story-viewer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedAuthor(null); }}>
       <section className="story-viewer" aria-label={`${activeStory.author.name}'s story`}>
         <div className="story-progress">{activeStories.map((story, index) => <i key={story.id} className={index <= selectedIndex ? "done" : ""}/>)}</div>
         <header><img src={activeStory.author.avatar} alt=""/><b>{activeStory.author.name}</b><small>{new Date(activeStory.createdAt).toLocaleString()}</small>
@@ -135,12 +185,10 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
           <button aria-label="Close story" onClick={() => setSelectedAuthor(null)}><X size={19}/></button>
         </header>
         <img className="story-viewer-image" src={activeStory.imageUrl} alt={`${activeStory.author.name}'s campus story`}/>
-        <button className="story-tap story-tap-prev" aria-label="Previous story" onClick={goPrev}/>
-        <button className="story-tap story-tap-next" aria-label="Next story" onClick={goNext}/>
-        <button className="story-viewer-prev" aria-label="Previous story" onClick={goPrev}><ChevronLeft/></button>
-        <button className="story-viewer-next" aria-label="Next story" onClick={goNext}><ChevronRight/></button>
+        <button className="story-viewer-prev" aria-label="Previous story" disabled={selectedIndex === 0} onClick={() => setSelectedIndex(index => Math.max(0, index - 1))}><ChevronLeft/></button>
+        <button className="story-viewer-next" aria-label="Next story" disabled={selectedIndex >= activeStories.length - 1} onClick={() => setSelectedIndex(index => Math.min(activeStories.length - 1, index + 1))}><ChevronRight/></button>
         <footer>Expires {new Date(activeStory.expiresAt).toLocaleString()}</footer>
       </section>
-    </div>, document.body)}
+    </div>}
   </>;
 }
