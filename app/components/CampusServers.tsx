@@ -210,9 +210,11 @@ function ServerChat({ groupId, profileId, isMember, canModerate, notify }: { gro
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const stickRef = useRef(true); // follow new messages only while the reader is at the bottom
 
   useEffect(() => {
     if (!isMember) return;
+    stickRef.current = true;
     let active = true;
     const load = () => fetchGroupMessages(groupId).then(rows => { if (active) { setMessages(rows); setFailed(false); } }).catch(() => { if (active) setFailed(true); });
     void load();
@@ -224,6 +226,7 @@ function ServerChat({ groupId, profileId, isMember, canModerate, notify }: { gro
   }, [groupId, isMember]);
 
   useEffect(() => {
+    if (!stickRef.current) return;
     const frame = requestAnimationFrame(() => {
       const element = listRef.current;
       if (element) element.scrollTop = element.scrollHeight;
@@ -231,12 +234,19 @@ function ServerChat({ groupId, profileId, isMember, canModerate, notify }: { gro
     return () => cancelAnimationFrame(frame);
   }, [messages]);
 
+  function onListScroll() {
+    const element = listRef.current;
+    if (!element) return;
+    stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+  }
+
   async function send() {
     const body = text.trim();
     if (!body || !profileId || sending) return;
     setSending(true);
     try {
       await sendGroupMessage(groupId, profileId, body);
+      stickRef.current = true;
       setText("");
       setMessages(await fetchGroupMessages(groupId));
     } catch {
@@ -252,7 +262,7 @@ function ServerChat({ groupId, profileId, isMember, canModerate, notify }: { gro
   return (
     <div className="cs-chat">
       <div className="cs-chat-head"><Hash size={16}/> general</div>
-      <div className="cs-chat-list" ref={listRef}>
+      <div className="cs-chat-list" ref={listRef} onScroll={onListScroll}>
         {messages === null && <p className="cs-muted">Loading messages...</p>}
         {messages?.length === 0 && <p className="cs-muted">No messages yet. Say hello!</p>}
         {messages?.map(message => {

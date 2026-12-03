@@ -376,6 +376,13 @@ export type OpportunityItem = Omit<Opportunity, "id"> & {
   deadline: string | null;
   dbType: string;
   poster: Person | null;
+  posterVerified: boolean;
+  workMode: string | null;
+  salary: string;
+  duration: string;
+  experienceLevel: string | null;
+  skills: string[];
+  isFilled: boolean;
 };
 
 // UI label -> value stored in opportunities.type (the table check constraint uses "Job").
@@ -386,6 +393,8 @@ export const OPPORTUNITY_TYPES = [
   { label: "Competition", db: "Competition" },
   { label: "Workshop", db: "Workshop" },
 ] as const;
+export const WORK_MODES = ["Onsite", "Remote", "Hybrid"] as const;
+export const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior"] as const;
 
 export type OpportunityInput = {
   title: string;
@@ -395,6 +404,11 @@ export type OpportunityInput = {
   description: string;
   applicationUrl: string;
   deadline: string;
+  workMode: string;
+  experienceLevel: string;
+  salary: string;
+  duration: string;
+  skills: string;
 };
 
 type OpportunityRow = {
@@ -408,38 +422,73 @@ type OpportunityRow = {
   deadline: string | null;
   created_by: string | null;
   created_at: string;
+  work_mode?: string | null;
+  salary?: string | null;
+  duration?: string | null;
+  experience_level?: string | null;
+  skills?: string[] | null;
+  is_filled?: boolean | null;
   poster?: unknown;
 };
 
-const OPPORTUNITY_COLUMNS = "id, title, company, type, location, description, application_url, deadline, created_by, created_at";
+const OPPORTUNITY_BASE_COLUMNS = "id, title, company, type, location, description, application_url, deadline, created_by, created_at";
+const OPPORTUNITY_EXTRA_COLUMNS = "work_mode, salary, duration, experience_level, skills, is_filled";
+const posterJoin = (verified: boolean) => `poster:profiles!created_by(id, display_name, headline, avatar_url${verified ? ", is_verified" : ""})`;
 
 export async function fetchUniversityOpportunities(universityId = NUB_UNIVERSITY_ID): Promise<OpportunityItem[]> {
   const supabase = createClient();
-  const build = (columns: string) => supabase.from("opportunities").select(columns).eq("university_id", universityId).order("created_at", { ascending: false });
-  let result = await build(`${OPPORTUNITY_COLUMNS}, poster:profiles!created_by(id, display_name, headline, avatar_url)`);
-  // If the poster join is unavailable, still show the list without poster details.
-  if (result.error) result = await build(OPPORTUNITY_COLUMNS);
-  if (result.error) throw result.error;
-  return ((result.data ?? []) as unknown as OpportunityRow[]).map((item, index) => {
-    const raw = Array.isArray(item.poster) ? item.poster[0] : item.poster;
-    const profile = raw as { id: string; display_name: string | null; headline: string | null; avatar_url: string | null } | null | undefined;
-    const posterName = profile?.display_name ?? "CONNECT member";
-    return {
-      id: item.id,
-      title: item.title,
-      company: item.company,
-      type: item.type === "Job" ? "Full-time" : item.type,
-      dbType: item.type,
-      location: item.location,
-      detail: item.description,
-      time: relativeTime(item.created_at),
-      createdAt: item.created_at,
-      createdBy: item.created_by,
-      applicationUrl: item.application_url,
-      deadline: item.deadline,
-      poster: profile ? { id: index + 1, profileId: profile.id, isRegistered: true, name: posterName, role: profile.headline ?? "University member", school: "", avatar: profile.avatar_url ?? uniqueAvatarUrl(posterName, index) } : null,
-    };
-  });
+  // Try the richest query first and step down, so the page still loads if a newer SQL file has not been run yet.
+  const attempts = [
+    `${OPPORTUNITY_BASE_COLUMNS}, ${OPPORTUNITY_EXTRA_COLUMNS}, ${posterJoin(true)}`,
+    `${OPPORTUNITY_BASE_COLUMNS}, ${OPPORTUNITY_EXTRA_COLUMNS}, ${posterJoin(false)}`,
+    `${OPPORTUNITY_BASE_COLUMNS}, ${posterJoin(false)}`,
+    OPPORTUNITY_BASE_COLUMNS,
+  ];
+  let lastError: unknown = null;
+  for (const columns of attempts) {
+    const { data, error } = await supabase.from("opportunities").select(columns).eq("university_id", universityId).order("created_at", { ascending: false });
+    if (error) { lastError = error; continue; }
+    return ((data ?? []) as unknown as OpportunityRow[]).map((item, index) => {
+      const raw = Array.isArray(item.poster) ? item.poster[0] : item.poster;
+      const profile = raw as { id: string; display_name: string | null; headline: string | null; avatar_url: string | null; is_verified?: boolean | null } | null | undefined;
+      const posterName = profile?.display_name ?? "CONNECT member";
+      return {
+        id: item.id,
+        title: item.title,
+        company: item.company,
+        type: item.type === "Job" ? "Full-time" : item.type,
+        dbType: item.type,
+        location: item.location,
+        detail: item.description,
+        time: relativeTime(item.created_at),
+        createdAt: item.created_at,
+        createdBy: item.created_by,
+        applicationUrl: item.application_url,
+        deadline: item.deadline,
+        workMode: item.work_mode ?? null,
+        salary: item.salary ?? "",
+        duration: item.duration ?? "",
+        experienceLevel: item.experience_level ?? null,
+        skills: item.skills ?? [],
+        isFilled: Boolean(item.is_filled),
+        posterVerified: Boolean(profile?.is_verified),
+        poster: profile ? { id: index + 1, profileId: profile.id, isRegistered: true, name: posterName, role: profile.headline ?? "University member", school: "", avatar: profile.avatar_url ?? uniqueAvatarUrl(posterName, index) } : null,
+      };
+    });
+  }
+  throw lastError;
+}
+
+function parseSkills(value: string): string[] {
+  const seen = new Set<string>();
+  const skills: string[] = [];
+  for (const raw of value.split(",")) {
+    const skill = raw.trim().slice(0, 30);
+    const key = skill.toLowerCase();
+    if (skill && !seen.has(key)) { seen.add(key); skills.push(skill); }
+    if (skills.length >= 10) break;
+  }
+  return skills;
 }
 
 function opportunityPayload(input: OpportunityInput) {
@@ -453,6 +502,11 @@ function opportunityPayload(input: OpportunityInput) {
     description: input.description.trim(),
     application_url: input.applicationUrl.trim() || null,
     deadline,
+    work_mode: input.workMode || null,
+    experience_level: input.experienceLevel || null,
+    salary: input.salary.trim(),
+    duration: input.duration.trim(),
+    skills: parseSkills(input.skills),
   };
 }
 
@@ -465,6 +519,12 @@ export async function updateOpportunity(opportunityId: string, input: Opportunit
   const { data, error } = await createClient().from("opportunities").update(opportunityPayload(input)).eq("id", opportunityId).select("id");
   if (error) throw error;
   if (!data?.length) throw new Error("This opportunity could not be updated. You can only edit opportunities you posted.");
+}
+
+export async function setOpportunityFilled(opportunityId: string, filled: boolean) {
+  const { data, error } = await createClient().from("opportunities").update({ is_filled: filled }).eq("id", opportunityId).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("This opportunity could not be updated. You can only change opportunities you posted.");
 }
 
 export async function deleteOpportunity(opportunityId: string) {
@@ -555,27 +615,65 @@ export async function fetchMyApplicationStatuses(profileId: string): Promise<Rec
   return statuses;
 }
 
-export async function withdrawApplication(opportunityId: string, profileId: string) {
-  const { error } = await createClient().from("opportunity_applications").delete().eq("opportunity_id", opportunityId).eq("applicant_id", profileId);
-  if (error) throw error;
+export type ApplicationDraft = { coverNote: string; cv: File | null };
+const CV_EXTENSIONS: Record<string, string> = {
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
+
+export async function submitApplication(opportunityId: string, profileId: string, draft: ApplicationDraft) {
+  const supabase = createClient();
+  let cvPath: string | null = null;
+  if (draft.cv) {
+    const extension = CV_EXTENSIONS[draft.cv.type];
+    if (!extension) throw new Error("Attach your CV as a PDF or Word file.");
+    if (draft.cv.size > 5 * 1024 * 1024) throw new Error("Your CV must be 5 MB or smaller.");
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) throw userError ?? new Error("Your session expired.");
+    cvPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await supabase.storage.from("application-cvs").upload(cvPath, draft.cv, { contentType: draft.cv.type, upsert: false });
+    if (uploadError) throw uploadError;
+  }
+  const row: Record<string, unknown> = { opportunity_id: opportunityId, applicant_id: profileId };
+  if (draft.coverNote.trim()) row.cover_note = draft.coverNote.trim();
+  if (cvPath && draft.cv) { row.cv_path = cvPath; row.cv_name = draft.cv.name.slice(0, 120); }
+  const { error } = await supabase.from("opportunity_applications").insert(row);
+  // 23505 = already applied. In that case the CV we just uploaded is not needed.
+  if (error && cvPath) await supabase.storage.from("application-cvs").remove([cvPath]).catch(() => undefined);
+  if (error && error.code !== "23505") throw error;
 }
 
-export type OpportunityApplicant = { id: string; profileId: string; name: string; headline: string; department: string; avatar: string; status: string; createdAt: string };
+export async function withdrawApplication(opportunityId: string, profileId: string) {
+  const supabase = createClient();
+  const { data: existing } = await supabase.from("opportunity_applications").select("cv_path").eq("opportunity_id", opportunityId).eq("applicant_id", profileId).maybeSingle();
+  const { error } = await supabase.from("opportunity_applications").delete().eq("opportunity_id", opportunityId).eq("applicant_id", profileId);
+  if (error) throw error;
+  const cvPath = (existing as { cv_path?: string | null } | null)?.cv_path;
+  if (cvPath) await supabase.storage.from("application-cvs").remove([cvPath]).catch(() => undefined);
+}
+
+export async function getApplicationCvUrl(path: string): Promise<string> {
+  const { data, error } = await createClient().storage.from("application-cvs").createSignedUrl(path, 300);
+  if (error || !data?.signedUrl) throw error ?? new Error("Could not open this CV.");
+  return data.signedUrl;
+}
+
+export type OpportunityApplicant = { id: string; profileId: string; name: string; headline: string; department: string; avatar: string; status: string; createdAt: string; coverNote: string; cvPath: string | null; cvName: string | null };
 
 export async function fetchOpportunityApplicants(opportunityId: string): Promise<OpportunityApplicant[]> {
-  const { data, error } = await createClient()
-    .from("opportunity_applications")
-    .select("id, status, created_at, applicant:profiles!applicant_id(id, display_name, headline, avatar_url, department)")
-    .eq("opportunity_id", opportunityId)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  type Row = { id: string; status: string; created_at: string; applicant: unknown };
-  return ((data ?? []) as unknown as Row[]).flatMap((row, index) => {
+  const supabase = createClient();
+  const profileJoin = "applicant:profiles!applicant_id(id, display_name, headline, avatar_url, department)";
+  let result = await supabase.from("opportunity_applications").select(`id, status, created_at, cover_note, cv_path, cv_name, ${profileJoin}`).eq("opportunity_id", opportunityId).order("created_at", { ascending: false });
+  if (result.error) result = await supabase.from("opportunity_applications").select(`id, status, created_at, ${profileJoin}`).eq("opportunity_id", opportunityId).order("created_at", { ascending: false }) as typeof result;
+  if (result.error) throw result.error;
+  type Row = { id: string; status: string; created_at: string; cover_note?: string | null; cv_path?: string | null; cv_name?: string | null; applicant: unknown };
+  return ((result.data ?? []) as unknown as Row[]).flatMap((row, index) => {
     const raw = Array.isArray(row.applicant) ? row.applicant[0] : row.applicant;
     const profile = raw as { id: string; display_name: string | null; headline: string | null; avatar_url: string | null; department: string | null } | null;
     if (!profile) return [];
     const name = profile.display_name ?? "CONNECT member";
-    return [{ id: row.id, profileId: profile.id, name, headline: profile.headline ?? "", department: profile.department ?? "", avatar: profile.avatar_url ?? uniqueAvatarUrl(name, index), status: row.status, createdAt: row.created_at }];
+    return [{ id: row.id, profileId: profile.id, name, headline: profile.headline ?? "", department: profile.department ?? "", avatar: profile.avatar_url ?? uniqueAvatarUrl(name, index), status: row.status, createdAt: row.created_at, coverNote: row.cover_note ?? "", cvPath: row.cv_path ?? null, cvName: row.cv_name ?? null }];
   });
 }
 
@@ -592,6 +690,77 @@ export async function setApplicationStatus(applicationId: string, status: string
   const { data, error } = await createClient().from("opportunity_applications").update({ status }).eq("id", applicationId).select("id");
   if (error) throw error;
   if (!data?.length) throw new Error("Could not update this application. Run 20261201000100_careers.sql in Supabase, then try again.");
+}
+
+export async function recordOpportunityView(opportunityId: string, profileId: string) {
+  const { error } = await createClient().from("opportunity_views").insert({ opportunity_id: opportunityId, viewer_id: profileId });
+  if (error && error.code !== "23505") throw error;
+}
+
+export async function fetchOpportunityViewCounts(opportunityIds: string[]): Promise<Record<string, number>> {
+  if (!opportunityIds.length) return {};
+  const { data, error } = await createClient().from("opportunity_views").select("opportunity_id").in("opportunity_id", opportunityIds);
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of data ?? []) counts[row.opportunity_id as string] = (counts[row.opportunity_id as string] ?? 0) + 1;
+  return counts;
+}
+
+export type OpportunityAlert = { id: string; type: string | null; keyword: string | null; location: string | null; workMode: string | null };
+
+export async function fetchMyAlerts(profileId: string): Promise<OpportunityAlert[]> {
+  const { data, error } = await createClient().from("opportunity_alerts").select("id, type, keyword, location, work_mode").eq("profile_id", profileId).order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((row) => ({ id: row.id as string, type: row.type === "Job" ? "Full-time" : (row.type as string | null), keyword: row.keyword as string | null, location: row.location as string | null, workMode: row.work_mode as string | null }));
+}
+
+export async function createOpportunityAlert(profileId: string, criteria: { type?: string; keyword?: string; location?: string; workMode?: string }) {
+  const dbType = OPPORTUNITY_TYPES.find((option) => option.label === criteria.type)?.db ?? null;
+  const { error } = await createClient().from("opportunity_alerts").insert({
+    profile_id: profileId,
+    type: dbType,
+    keyword: criteria.keyword?.trim().slice(0, 60) || null,
+    location: criteria.location?.trim().slice(0, 60) || null,
+    work_mode: criteria.workMode || null,
+  });
+  if (error) throw error;
+}
+
+export async function deleteOpportunityAlert(alertId: string) {
+  const { error } = await createClient().from("opportunity_alerts").delete().eq("id", alertId);
+  if (error) throw error;
+}
+
+export async function fetchMySkills(profileId: string): Promise<string[]> {
+  const { data } = await createClient().from("profiles").select("skills, interests").eq("id", profileId).maybeSingle();
+  const row = data as { skills?: string[] | null; interests?: string[] | null } | null;
+  return [...(row?.skills ?? []), ...(row?.interests ?? [])].map((skill) => skill.trim()).filter(Boolean);
+}
+
+export async function fetchReferralCandidates(universityId: string, company: string, excludeProfileId: string | null): Promise<Person[]> {
+  const term = company.replace(/[%,()*\\"']/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (term.length < 2) return [];
+  const { data, error } = await createClient()
+    .from("profiles")
+    .select("id, display_name, headline, avatar_url, department, member_type")
+    .eq("university_id", universityId)
+    .or(`headline.ilike.*${term}*,bio.ilike.*${term}*`)
+    .limit(30);
+  if (error) throw error;
+  type Row = { id: string; display_name: string | null; headline: string | null; avatar_url: string | null; department: string | null; member_type: string | null };
+  return ((data ?? []) as Row[])
+    .filter((row) => row.id !== excludeProfileId)
+    .sort((a, b) => Number(b.member_type === "alumni") - Number(a.member_type === "alumni"))
+    .slice(0, 12)
+    .map((row, index) => {
+      const name = row.display_name ?? "CONNECT member";
+      const alumni = row.member_type === "alumni";
+      return { id: index + 1, profileId: row.id, isRegistered: true, name, role: row.headline || (alumni ? "Alumni" : "University member"), school: "", avatar: row.avatar_url ?? uniqueAvatarUrl(name, index), tag: alumni ? "Alumni" : "Student", department: row.department ?? "" };
+    });
+}
+
+export async function sendMyDeadlineReminders() {
+  await createClient().rpc("send_my_deadline_reminders");
 }
 
 export type PostComment = { id: string; body: string; created_at: string; author: Person };
