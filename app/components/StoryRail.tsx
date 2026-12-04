@@ -4,7 +4,8 @@ import { ChangeEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { Person } from "../../data/mock";
 import { createClient } from "../../lib/supabase/client";
-
+import { removeMediaUrl, uploadMedia } from "../../lib/media";
+import MediaImage from "./MediaImage";
 type StoryItem = {
   id: string;
   authorId: string;
@@ -22,8 +23,6 @@ type StoryRow = {
   expires_at: string;
   author: { id?: string; display_name?: string; avatar_url?: string | null } | { id?: string; display_name?: string; avatar_url?: string | null }[] | null;
 };
-
-const STORAGE_MARKER = "/storage/v1/object/public/profile-media/";
 
 function initialsAvatar(name: string, seed: number) {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "C";
@@ -107,15 +106,12 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
     setUploading(true);
     try {
       const supabase = createClient();
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) throw userError ?? new Error("Please sign in again.");
-      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `${user.id}/stories/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await supabase.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: false });
-      if (uploadError) throw uploadError;
-      const url = supabase.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
+      const url = await uploadMedia(file, "story");
       const { error: insertError } = await supabase.from("stories").insert({ author_id: profileId, image_url: url });
-      if (insertError) throw insertError;
+      if (insertError) {
+        await removeMediaUrl(url).catch(() => undefined);
+        throw insertError;
+      }
       await refresh();
       onNotice("Your story is live for 24 hours.");
     } catch (cause) {
@@ -127,14 +123,15 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
     if (!activeStory || activeStory.authorId !== profileId) return;
     try {
       const supabase = createClient();
-      const { error } = await supabase.from("stories").delete().eq("id", activeStory.id);
+      const { data, error } = await supabase.from("stories").delete().eq("id", activeStory.id).select("id");
       if (error) throw error;
-      const objectPath = activeStory.imageUrl.split(STORAGE_MARKER)[1];
-      if (objectPath) await supabase.storage.from("profile-media").remove([decodeURIComponent(objectPath)]).catch(() => undefined);
+      if (!data?.length) throw new Error("You are not allowed to delete this story.");
       const next = activeStories.filter(story => story.id !== activeStory.id);
       setStories(rows => rows.filter(story => story.id !== activeStory.id));
       if (next.length) setSelectedIndex(Math.min(selectedIndex, next.length - 1));
       else setSelectedAuthor(null);
+      try { await removeMediaUrl(activeStory.imageUrl); }
+      catch { onNotice("Story deleted, but media cleanup failed."); return; }
       onNotice("Story deleted.");
     } catch { onNotice("Could not delete story."); }
   }
@@ -153,8 +150,8 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
             aria-label={ownLatest ? "View your story" : "Add a story"}
             onClick={() => ownLatest && profileId ? openAuthor(profileId) : pickImage()}
             onKeyDown={event => activate(event, () => ownLatest && profileId ? openAuthor(profileId) : pickImage())}>
-            {ownLatest ? <img className="story-bg" src={ownLatest.imageUrl} alt="" loading="lazy" decoding="async"/> : <Plus className="story-add-icon" size={30}/>}
-            <img className="story-avatar" src={account.avatar || initialsAvatar(account.name, 0)} alt=""/>
+            {ownLatest ? <MediaImage className="story-bg" src={ownLatest.imageUrl} alt="" loading="lazy" decoding="async"/> : <Plus className="story-add-icon" size={30}/>}
+            <MediaImage className="story-avatar" src={account.avatar || initialsAvatar(account.name, 0)} alt=""/>
             <button type="button" className="story-plus" aria-label="Add a story" disabled={uploading}
               onClick={event => { event.stopPropagation(); pickImage(); }}>
               {uploading ? <LoaderCircle size={13}/> : <Plus size={13}/>}
@@ -167,8 +164,8 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
           return <div className="story-wrap" key={authorId}>
             <div className="story-pill has-story" role="button" tabIndex={0} aria-label={`${rows[0].author.name}'s story`}
               onClick={() => openAuthor(authorId)} onKeyDown={event => activate(event, () => openAuthor(authorId))}>
-              <img className="story-bg" src={latest.imageUrl} alt="" loading="lazy" decoding="async"/>
-              <img className="story-avatar" src={rows[0].author.avatar} alt=""/>
+              <MediaImage className="story-bg" src={latest.imageUrl} alt="" loading="lazy" decoding="async"/>
+              <MediaImage className="story-avatar" src={rows[0].author.avatar} alt=""/>
             </div>
             <span className="story-name">{rows[0].author.name.split(" ")[0]}</span>
           </div>;
@@ -180,11 +177,11 @@ export default function StoryRail({ profileId, account, authenticated, onNotice,
     {activeStory && <div className="story-viewer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedAuthor(null); }}>
       <section className="story-viewer" aria-label={`${activeStory.author.name}'s story`}>
         <div className="story-progress">{activeStories.map((story, index) => <i key={story.id} className={index <= selectedIndex ? "done" : ""}/>)}</div>
-        <header><img src={activeStory.author.avatar} alt=""/><b>{activeStory.author.name}</b><small>{new Date(activeStory.createdAt).toLocaleString()}</small>
+        <header><MediaImage src={activeStory.author.avatar} alt=""/><b>{activeStory.author.name}</b><small>{new Date(activeStory.createdAt).toLocaleString()}</small>
           {activeStory.authorId === profileId && <button aria-label="Delete story" onClick={removeStory}><Trash2 size={17}/></button>}
           <button aria-label="Close story" onClick={() => setSelectedAuthor(null)}><X size={19}/></button>
         </header>
-        <img className="story-viewer-image" src={activeStory.imageUrl} alt={`${activeStory.author.name}'s campus story`}/>
+        <MediaImage className="story-viewer-image" src={activeStory.imageUrl} alt={`${activeStory.author.name}'s campus story`}/>
         <button className="story-viewer-prev" aria-label="Previous story" disabled={selectedIndex === 0} onClick={() => setSelectedIndex(index => Math.max(0, index - 1))}><ChevronLeft/></button>
         <button className="story-viewer-next" aria-label="Next story" disabled={selectedIndex >= activeStories.length - 1} onClick={() => setSelectedIndex(index => Math.min(activeStories.length - 1, index + 1))}><ChevronRight/></button>
         <footer>Expires {new Date(activeStory.expiresAt).toLocaleString()}</footer>

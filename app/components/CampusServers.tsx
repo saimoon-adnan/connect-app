@@ -4,6 +4,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, Camera, Check, Clock, Crown, FileText, Hash, ImageIcon, Info, Lock, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Send, Shield, Trash2, UserCheck, UserX, Users, X } from "lucide-react";
 import ImageCropper from "./ImageCropper";
+import MediaImage from "./MediaImage";
 import { FeedPost, UniversityGroup } from "../../data/mock";
 import { createClient } from "../../lib/supabase/client";
 import {
@@ -46,7 +47,7 @@ function ServerIcon({ group, size = 48 }: { group: UniversityGroup; size?: numbe
     <span className="cs-icon" style={{ width: size, height: size, fontSize: size * 0.42 }}>
       {group.iconUrl
         // eslint-disable-next-line @next/next/no-img-element
-        ? <img src={group.iconUrl} alt="" loading="lazy" decoding="async"/>
+        ? <MediaImage src={group.iconUrl} alt="" loading="lazy" decoding="async"/>
         : group.name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -139,7 +140,7 @@ function ServerFormModal({ mode, group, profileId, universityId, onClose, onSave
               <span className="cs-icon" style={{ width: 72, height: 72, fontSize: 28 }}>
                 {iconPreview
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={iconPreview} alt=""/>
+                  ? <MediaImage src={iconPreview} alt=""/>
                   : <Camera size={22}/>}
               </span>
               <small>Server icon</small>
@@ -148,7 +149,7 @@ function ServerFormModal({ mode, group, profileId, universityId, onClose, onSave
             <label className="cs-picker cs-picker-banner">
               {bannerPreview
                 // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={bannerPreview} alt=""/>
+                ? <MediaImage src={bannerPreview} alt=""/>
                 : <span><ImageIcon size={22}/></span>}
               <small>Banner</small>
               <input type="file" accept="image/*" onChange={event => pick("banner", event)}/>
@@ -271,7 +272,7 @@ function ServerChat({ groupId, profileId, isMember, canModerate, notify }: { gro
             <div key={message.id} className={`cs-msg ${mine ? "is-mine" : ""}`}>
               {!mine && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img className="cs-msg-avatar" src={message.senderAvatar} alt="" loading="lazy"/>
+                <MediaImage className="cs-msg-avatar" src={message.senderAvatar} alt="" loading="lazy"/>
               )}
               <div className="cs-bubble">
                 {!mine && <b>{message.senderName}</b>}
@@ -493,7 +494,7 @@ export default function CampusServers(props: Props) {
                 <button className="cs-card-open" onClick={() => onOpen(group)} aria-label={`Open ${group.name}`}>
                   <span className="cs-cover">{group.image
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={group.image} alt="" loading="lazy" decoding="async"/>
+                    ? <MediaImage src={group.image} alt="" loading="lazy" decoding="async"/>
                     : <span className="cs-cover-fallback"/>}</span>
                   <span className="cs-card-main">
                     <ServerIcon group={group} size={52}/>
@@ -530,7 +531,7 @@ export default function CampusServers(props: Props) {
       <div className="cs-hero">
         {selected.image
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={selected.image} alt=""/>
+          ? <MediaImage src={selected.image} alt=""/>
           : <span className="cs-cover-fallback"/>}
         <button className="cs-back" onClick={onBack} aria-label="Back to servers"><ArrowLeft size={20}/></button>
       </div>
@@ -603,7 +604,7 @@ export default function CampusServers(props: Props) {
                   <div className="cs-member">
                     <button className="cs-member-main" onClick={() => onOpenMember(member.profileId)}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={member.avatar} alt="" loading="lazy" decoding="async"/>
+                      <MediaImage src={member.avatar} alt="" loading="lazy" decoding="async"/>
                       <span className="cs-member-text"><b>{member.name}</b><small>{member.department || member.headline || "Member"}</small></span>
                     </button>
                     {isTarget ? <span className="cs-role"><Crown size={13}/> Owner</span> : member.role !== "member" ? <span className="cs-role"><Shield size={13}/> {member.role === "admin" ? "Admin" : "Moderator"}</span> : null}
@@ -638,7 +639,7 @@ export default function CampusServers(props: Props) {
             <div className="cs-request" key={request.id}>
               <button className="cs-member-main" onClick={() => onOpenMember(request.profileId)}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={request.avatar} alt="" loading="lazy" decoding="async"/>
+                <MediaImage src={request.avatar} alt="" loading="lazy" decoding="async"/>
                 <span className="cs-member-text"><b>{request.name}</b><small>{request.department || request.headline || "Member"}</small></span>
               </button>
               {request.message && <p className="cs-request-note">{request.message}</p>}

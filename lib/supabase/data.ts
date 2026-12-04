@@ -1,5 +1,6 @@
 import { FeedPost, Opportunity, Person, UniversityGroup } from "../../data/mock";
 import { createClient } from "./client";
+import { removeGroupMediaUrl, removeMediaUrl, removeMyB2Media, uploadMedia } from "../media";
 
 export const NUB_UNIVERSITY_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -38,9 +39,7 @@ export async function deleteCampusStory(storyId: string, imageUrl: string) {
   const supabase = createClient();
   const { error } = await supabase.from("stories").delete().eq("id", storyId);
   if (error) throw error;
-  const marker = "/storage/v1/object/public/profile-media/";
-  const objectPath = imageUrl.split(marker)[1];
-  if (objectPath) await supabase.storage.from("profile-media").remove([decodeURIComponent(objectPath)]).catch(() => undefined);
+  await removeMediaUrl(imageUrl).catch(() => undefined);
 }
 
 function relativeTime(value: string) {
@@ -637,11 +636,9 @@ export async function updatePost(postId: string, body: string, imageUrls?: strin
   }
   if (error) throw error;
   if (imageUrls) {
-    const { data: { user } } = await supabase.auth.getUser();
-    const marker = "/storage/v1/object/public/profile-media/";
     const kept = new Set(imageUrls);
-    const removedPaths = previousImages.filter(url => !kept.has(url) && url.includes(marker)).map(url => decodeURIComponent(url.split(marker)[1].split(/[?#]/)[0])).filter(path => !!user && path.startsWith(`${user.id}/posts/`));
-    if (removedPaths.length) await supabase.storage.from("profile-media").remove(removedPaths).catch(() => undefined);
+    const removed = previousImages.filter(url => !kept.has(url));
+    await Promise.all(removed.map(url => removeMediaUrl(url).catch(() => undefined)));
   }
 }
 
@@ -651,11 +648,8 @@ export async function deletePost(postId: string) {
   if (!post) ({ data: post } = await supabase.from("posts").select("image_url").eq("id", postId).maybeSingle());
   const { error } = await supabase.from("posts").delete().eq("id", postId);
   if (error) throw error;
-  const { data: { user } } = await supabase.auth.getUser();
-  const marker = "/storage/v1/object/public/profile-media/";
   const imageUrls = [...new Set([post?.image_url, ...(post?.image_urls ?? [])].filter((url): url is string => typeof url === "string" && url.length > 0))];
-  const objectPaths = imageUrls.filter(url => url.includes(marker)).map(url => decodeURIComponent(url.split(marker)[1].split(/[?#]/)[0])).filter(path => !!user && path.startsWith(`${user.id}/posts/`));
-  if (objectPaths.length) await supabase.storage.from("profile-media").remove(objectPaths).catch(() => undefined);
+  await Promise.all(imageUrls.map(url => removeMediaUrl(url).catch(() => undefined)));
 }
 
 export async function registerForEvent(eventId: string, profileId: string, registered: boolean) {
@@ -1061,6 +1055,7 @@ export async function deleteMyAccount() {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
+    await removeMyB2Media();
     try {
       const bucket = supabase.storage.from("profile-media");
       const removeTree = async (prefix: string) => {
@@ -1103,13 +1098,7 @@ export type ServerMessage = { id: string; body: string; createdAt: string; sende
 export async function uploadServerImage(file: File, kind: "icon" | "banner"): Promise<string> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPG, PNG or WebP image.");
   if (file.size > 5 * 1024 * 1024) throw new Error("Images must be 5 MB or smaller.");
-  const supabase = createClient();
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user) throw userError ?? new Error("Your session expired.");
-  const path = `${user.id}/servers/${kind}-${crypto.randomUUID()}.jpg`;
-  const { error } = await supabase.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw error;
-  return supabase.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
+  return uploadMedia(file, kind === "icon" ? "server-icon" : "server-banner");
 }
 
 export async function createServer(profileId: string, universityId: string, values: { name: string; description: string; category: string; rules?: string; iconUrl?: string; imageUrl?: string; joinMode?: "open" | "approval" }) {
@@ -1127,12 +1116,21 @@ export async function createServer(profileId: string, universityId: string, valu
 }
 
 export async function updateServer(groupId: string, values: { name: string; description: string; category: string; rules: string; iconUrl?: string; imageUrl?: string; joinMode?: "open" | "approval" }) {
+  const supabase = createClient();
+  const { data: previous, error: readError } = await supabase.from("groups").select("icon_url,image_url").eq("id", groupId).maybeSingle();
+  if (readError) throw readError;
+  if (!previous) throw new Error("Server not found.");
   const row: Record<string, unknown> = { name: values.name, description: values.description, category: values.category, rules: values.rules };
   if (values.joinMode) row.join_mode = values.joinMode;
   if (values.iconUrl) row.icon_url = values.iconUrl;
   if (values.imageUrl) row.image_url = values.imageUrl;
-  const { error } = await createClient().from("groups").update(row).eq("id", groupId);
+  const { error } = await supabase.from("groups").update(row).eq("id", groupId);
   if (error) throw error;
+  const cleanup = await Promise.allSettled([
+    values.iconUrl && previous.icon_url && values.iconUrl !== previous.icon_url ? removeGroupMediaUrl(groupId, previous.icon_url as string) : Promise.resolve(),
+    values.imageUrl && previous.image_url && values.imageUrl !== previous.image_url ? removeGroupMediaUrl(groupId, previous.image_url as string) : Promise.resolve(),
+  ]);
+  if (cleanup.some(result => result.status === "rejected")) throw new Error("Server saved, but old media cleanup failed.");
 }
 
 export async function fetchMyGroupIds(profileId: string): Promise<string[]> {
@@ -1189,7 +1187,13 @@ export async function deleteGroupMessage(messageId: string) {
 export type JoinRequest = { id: string; profileId: string; name: string; headline: string; avatar: string; department: string; message: string; createdAt: string };
 
 export async function deleteServer(groupId: string) {
-  const { data, error } = await createClient().from("groups").delete().eq("id", groupId).select("id");
+  const supabase = createClient();
+  const { data: group, error: readError } = await supabase.from("groups").select("icon_url,image_url").eq("id", groupId).maybeSingle();
+  if (readError) throw readError;
+  if (!group) throw new Error("Server not found or you are not allowed to delete it.");
+  await removeGroupMediaUrl(groupId, group.icon_url as string | null);
+  await removeGroupMediaUrl(groupId, group.image_url as string | null);
+  const { data, error } = await supabase.from("groups").delete().eq("id", groupId).select("id");
   if (error) throw error;
   if (!data?.length) throw new Error("You are not allowed to delete this server.");
 }
