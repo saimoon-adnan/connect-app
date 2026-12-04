@@ -96,8 +96,24 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
   }
   if (error) throw error;
 
-  const repostSourceByPostId = new Map((data ?? []).map((row) => [String(row.id), row.repost_of as string | null]));
-  let mapped: FeedPost[] = (data ?? []).map((row, index) => {
+  type PostFeedRow = {
+    id: string;
+    repost_of: string | null;
+    created_at: string;
+    body: string;
+    image_urls: string[] | null;
+    image_url: string | null;
+    tag: string;
+    university_id: string | null;
+    author: { id: string; auth_user_id: string | null; display_name: string | null; headline: string | null; avatar_url: string | null; university: { name: string } | { name: string }[] | null } | { id: string; auth_user_id: string | null; display_name: string | null; headline: string | null; avatar_url: string | null; university: { name: string } | { name: string }[] | null }[] | null;
+    likes: unknown;
+    comments: unknown;
+  };
+  // The query embeds PostgREST relation counts, which Supabase's client parser
+  // cannot infer for this project because it does not ship generated DB types.
+  const postRows = (data ?? []) as unknown as PostFeedRow[];
+  const repostSourceByPostId = new Map(postRows.map((row) => [String(row.id), row.repost_of]));
+  let mapped: FeedPost[] = postRows.map((row, index) => {
     const authorRow = Array.isArray(row.author) ? row.author[0] : row.author;
     const universityRow = authorRow
       ? Array.isArray(authorRow.university)
@@ -146,7 +162,7 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
   }
 
   if (includeRepostDetails) {
-    const originals = [...new Set((data ?? []).map((row) => row.repost_of as string | null).filter((id): id is string => Boolean(id)))];
+    const originals = [...new Set(postRows.map((row) => row.repost_of).filter((id): id is string => Boolean(id)))];
     if (originals.length) {
       const sourcePosts = await fetchPosts(undefined, undefined, undefined, originals, false);
       const sourceById = new Map(sourcePosts.map((post) => [String(post.id), post]));
