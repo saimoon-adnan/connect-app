@@ -57,7 +57,7 @@ function relationCount(value: unknown): number {
   return record.count ?? 0;
 }
 
-export async function fetchPosts(universityId?: string, groupId?: string, groupIds?: string[], postIds?: string[]): Promise<FeedPost[]> {
+export async function fetchPosts(universityId?: string, groupId?: string, groupIds?: string[], postIds?: string[], includeRepostDetails = true): Promise<FeedPost[]> {
   if (groupIds && groupIds.length === 0) return [];
   if (postIds && postIds.length === 0) return [];
   const supabase = createClient();
@@ -65,7 +65,7 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
     let request = supabase
       .from("posts")
       .select(`
-      id, body, image_url, tag, created_at, university_id,
+      id, body, image_url, tag, created_at, university_id, repost_of,
       author:profiles!posts_author_id_fkey(
         id, auth_user_id, display_name, headline, avatar_url,
         university:universities!profiles_university_id_fkey(name)
@@ -86,7 +86,8 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
   if (error && !groupId && !groupIds && !postIds) ({ data, error } = await build(false));
   if (error) throw error;
 
-  let mapped = (data ?? []).map((row, index) => {
+  const repostSourceByPostId = new Map((data ?? []).map((row) => [String(row.id), row.repost_of as string | null]));
+  let mapped: FeedPost[] = (data ?? []).map((row, index) => {
     const authorRow = Array.isArray(row.author) ? row.author[0] : row.author;
     const universityRow = authorRow
       ? Array.isArray(authorRow.university)
@@ -112,6 +113,7 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
       comments: relationCount(row.comments),
       tag: row.tag,
       university: row.university_id ?? undefined,
+      repostOf: undefined,
     };
   });
 
@@ -121,15 +123,50 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
     mapped = mapped.sort((a, b) => (orderMap.get(String(a.id)) ?? 0) - (orderMap.get(String(b.id)) ?? 0));
   }
 
-  if (!groupIds || !mapped.length) return mapped;
-  // Server feed: label each post with the name of the server it belongs to.
-  const [{ data: links }, { data: serverRows }] = await Promise.all([
-    supabase.from("posts").select("id, group_id").in("id", mapped.map((post) => String(post.id))),
-    supabase.from("groups").select("id, name").in("id", groupIds),
-  ]);
-  const serverNames = new Map((serverRows ?? []).map((row) => [row.id as string, row.name as string]));
-  const serverOf = new Map((links ?? []).map((row) => [row.id as string, (row.group_id as string | null) ?? ""]));
-  return mapped.map((post) => ({ ...post, tag: serverNames.get(serverOf.get(String(post.id)) ?? "") ?? post.tag }));
+  if (groupIds && mapped.length) {
+    // Server feed: label each post with the name of the server it belongs to.
+    const [{ data: links }, { data: serverRows }] = await Promise.all([
+      supabase.from("posts").select("id, group_id").in("id", mapped.map((post) => String(post.id))),
+      supabase.from("groups").select("id, name").in("id", groupIds),
+    ]);
+    const serverNames = new Map((serverRows ?? []).map((row) => [row.id as string, row.name as string]));
+    const serverOf = new Map((links ?? []).map((row) => [row.id as string, (row.group_id as string | null) ?? ""]));
+    mapped = mapped.map((post) => ({ ...post, tag: serverNames.get(serverOf.get(String(post.id)) ?? "") ?? post.tag }));
+  }
+
+  if (includeRepostDetails) {
+    const originals = [...new Set((data ?? []).map((row) => row.repost_of as string | null).filter((id): id is string => Boolean(id)))];
+    if (originals.length) {
+      const sourcePosts = await fetchPosts(undefined, undefined, undefined, originals, false);
+      const sourceById = new Map(sourcePosts.map((post) => [String(post.id), post]));
+      mapped = mapped.map((post) => {
+        const originalId = repostSourceByPostId.get(String(post.id)) ?? null;
+        return originalId && sourceById.has(originalId) ? { ...post, repostOf: sourceById.get(originalId) } : post;
+      });
+    }
+  }
+
+  return mapped;
+}
+
+export async function repostPost(postId: string, caption = ""): Promise<string> {
+  const { data, error } = await createClient().rpc("repost_post", { target_post: postId, caption_text: caption });
+  if (error) throw error;
+  return String(data);
+}
+
+export async function fetchFeedHiddenProfileIds(viewerId: string): Promise<string[]> {
+  const { data, error } = await createClient()
+    .from("feed_hidden_profiles")
+    .select("hidden_profile_id")
+    .eq("viewer_id", viewerId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.hidden_profile_id as string);
+}
+
+export async function hideProfileFromFeed(viewerId: string, profileId: string) {
+  const { error } = await createClient().from("feed_hidden_profiles").insert({ viewer_id: viewerId, hidden_profile_id: profileId });
+  if (error && error.code !== "23505") throw error;
 }
 
 export type PublicProfile = { person: Person; posts: FeedPost[] };
@@ -763,30 +800,22 @@ export async function sendMyDeadlineReminders() {
   await createClient().rpc("send_my_deadline_reminders");
 }
 
-export type PostComment = { id: string; body: string; created_at: string; author: Person };
+export type PostComment = { id: string; body: string; created_at: string; parent_comment_id: string | null; likes: number; liked_by_me: boolean; author: Person };
 
-export async function fetchPostComments(postId: string): Promise<PostComment[]> {
+export async function fetchPostComments(postId: string, viewerId?: string): Promise<PostComment[]> {
   const { data, error } = await createClient()
     .from("comments")
-    .select("id, body, created_at, author:profiles!comments_author_id_fkey(display_name,headline,avatar_url)")
+    .select("id, parent_comment_id, body, created_at, author:profiles!comments_author_id_fkey(id, display_name, headline, avatar_url), comment_likes(profile_id)")
     .eq("post_id", postId)
     .order("created_at");
   if (error) throw error;
   return (data ?? []).map((row, index) => {
     const author = Array.isArray(row.author) ? row.author[0] : row.author;
     const name = author?.display_name ?? "CONNECT member";
-    return {
-      id: row.id,
-      body: row.body,
-      created_at: row.created_at,
-      author: {
-        id: index,
-        name,
-        role: author?.headline ?? "Community member",
-        school: "CONNECT community",
-        avatar: author?.avatar_url ?? uniqueAvatarUrl(name, index),
-      },
-    };
+    const likes = (row.comment_likes ?? []) as { profile_id: string }[];
+    return { id: row.id, body: row.body, created_at: row.created_at, parent_comment_id: row.parent_comment_id ?? null,
+      likes: likes.length, liked_by_me: Boolean(viewerId && likes.some((like) => like.profile_id === viewerId)),
+      author: { id: index, profileId: author?.id, name, role: author?.headline ?? "Community member", school: "CONNECT community", avatar: author?.avatar_url ?? uniqueAvatarUrl(name, index) } };
   });
 }
 
@@ -797,9 +826,17 @@ function uniqueAvatarUrl(name: string, seed: number) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-export async function insertComment(postId: string, authorId: string, body: string) {
-  const { error } = await createClient().from("comments").insert({ post_id: postId, author_id: authorId, body });
+export async function insertComment(postId: string, body: string, parentCommentId: string | null = null, mentionedProfileIds: string[] = []) {
+  const { error } = await createClient().rpc("create_comment", { target_post: postId, comment_body: body, parent_comment: parentCommentId, mentioned_profiles: mentionedProfileIds });
   if (error) throw error;
+}
+
+export async function setCommentLike(commentId: string, profileId: string, liked: boolean) {
+  const supabase = createClient();
+  const result = liked
+    ? await supabase.from("comment_likes").insert({ comment_id: commentId, profile_id: profileId })
+    : await supabase.from("comment_likes").delete().eq("comment_id", commentId).eq("profile_id", profileId);
+  if (result.error && !(liked && result.error.code === "23505")) throw result.error;
 }
 
 export async function setPostLike(postId: string, profileId: string, liked: boolean) {
