@@ -508,6 +508,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 
 /* footer + buttons */
 .app-shell:not(.x) .modal .modal-foot{border-top:1px solid var(--gl-line);padding-top:14px;margin-top:14px;gap:12px;font-size:13px;color:var(--gl-sub)}
+.app-shell:not(.x) .modal.post-actions-modal .modal-head{border-bottom:0;padding-bottom:0;margin-bottom:0}
+.app-shell:not(.x) .modal.post-actions-modal .modal-foot{border-top:0;padding-top:0;margin-top:0}
 .app-shell:not(.x) .modal .modal-foot b{color:var(--gl-ink)}
 .app-shell:not(.x) .modal .button{min-height:46px;padding:0 20px;border-radius:14px;font-size:15px;font-weight:600}
 .app-shell:not(.x) .modal .button-dark{background:var(--gl-btn);color:var(--gl-btn-ink);border:0}
@@ -858,6 +860,22 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .pc-sub{font-size:13px;color:var(--gl-sub,inherit);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-head>.icon-btn{width:44px;height:44px;flex:none;border-radius:50%;color:var(--gl-sub,inherit)}
 .pc-media{border-radius:26px;overflow:hidden;margin:0 0 12px;background:var(--gl-in,rgba(128,128,128,.1));border:1px solid var(--gl-line,transparent)}
+.pc-photo-single{display:block;width:100%;padding:0;border:0;background:transparent}
+.pc-photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:6px;overflow:visible;background:transparent;border:0;border-radius:0}
+.pc-photo-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pc-photo-tile{position:relative;display:block;align-self:center;min-width:0;width:100%;aspect-ratio:auto;padding:0;overflow:hidden;border:0;border-radius:16px;background:var(--gl-in,rgba(128,128,128,.1));cursor:pointer}
+.pc-photo-tile img{display:block;width:100%;height:auto;object-fit:contain;object-position:center}
+.pc-photo-tile>span{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);color:#fff;font-size:24px;font-weight:700}
+.create-post-photo-list{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px}
+.create-post-photo-preview{position:relative;flex:none;width:72px;height:72px;border-radius:12px;overflow:hidden}
+.create-post-photo-preview img{display:block;width:100%;height:100%;object-fit:contain;background:var(--gl-in,rgba(128,128,128,.1))}
+.create-post-photo-preview button{position:absolute;right:4px;top:4px;width:24px;height:24px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff}
+.post-photo-viewer-backdrop{position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:18px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px)}
+.post-photo-viewer{width:min(720px,100%);max-height:88dvh;display:flex;flex-direction:column;overflow:hidden;padding:18px;border:1px solid var(--gl-line,rgba(255,255,255,.2));border-radius:24px;background:var(--gl-card,#222);color:var(--gl-ink,inherit)}
+.post-photo-viewer-head{display:flex;align-items:center;justify-content:space-between;flex:none;padding-bottom:12px;border-bottom:1px solid var(--gl-line,rgba(128,128,128,.2))}
+.post-photo-viewer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px;overflow:auto;padding-top:12px}
+.post-photo-viewer-grid img{display:block;align-self:start;width:100%;height:auto;aspect-ratio:auto;object-fit:contain;border-radius:12px;background:transparent}
+@media(max-width:600px){.post-photo-viewer-backdrop{padding:0;align-items:end}.post-photo-viewer{width:100%;max-height:88dvh;border-radius:20px 20px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom,0px))}.pc-photo-grid{gap:4px}.pc-photo-tile{border-radius:12px}.post-photo-viewer-grid{gap:7px}}
 .pc-photo{display:block;width:100%;height:auto;max-width:100%}
 .pc-original{margin:8px 0 14px;padding:14px;border:1px solid var(--gl-line,rgba(128,128,128,.25));border-radius:20px;background:var(--gl-in,rgba(128,128,128,.06))}
 .pc-original-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-width:0}
@@ -1583,6 +1601,7 @@ button.sg-row:active,a.sg-row:active{background:var(--nt-line)}
 .app-shell:not(.x) .global-search input{font-size:15px;color:var(--gl-ink)}
 .app-shell:not(.x) .global-search input::placeholder{font-size:14px;color:var(--gl-sub)}
 .app-shell:not(.x) .topbar .icon-btn,.app-shell:not(.x) .mobile-menu{width:42px;height:42px;border-radius:50%;color:var(--gl-ink)}
+.app-shell:not(.x) .topbar .mobile-only svg,.app-shell:not(.x) .topbar .notification-top svg{width:21px;height:21px}
 .app-shell:not(.x) .topbar .icon-btn:hover,.app-shell:not(.x) .mobile-menu:hover{background:var(--gl-in)}
 .app-shell:not(.x) .topbar .avatar{width:36px;height:36px}
 .app-shell:not(.x) .account-dropdown{width:190px;padding:6px;border-radius:16px;background:var(--gl-card);border:1px solid var(--gl-line);box-shadow:0 16px 40px rgba(0,0,0,.28);color:var(--gl-ink);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
@@ -1627,7 +1646,7 @@ button.sg-row:active,a.sg-row:active{background:var(--nt-line)}
    SMOOTH: motion on transform + opacity only (cheap for the GPU)
    ========================================================================== */
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;-webkit-overflow-scrolling:touch}
 button,a,select,input,textarea,.nav-item,.chip,.card{touch-action:manipulation}
 
 /* every page fades and rises in (the <main> is re-created when the page changes) */
@@ -1934,3 +1953,51 @@ button,a,select,input,textarea,.nav-item,.chip,.card{touch-action:manipulation}
 .app-shell:not(.x) .modal .mention-suggestions b{font-size:12px}
 .app-shell:not(.x) .modal .mention-suggestions small{color:var(--gl-sub);font-size:11px}
 @media(max-width:600px){.app-shell:not(.x) .modal .comment-dialog{min-height:190px;max-height:min(72dvh,680px)}.app-shell:not(.x) .modal .comment-bubble{gap:8px;padding:10px}.app-shell:not(.x) .modal .comment-thread{gap:7px;margin-top:8px}.app-shell:not(.x) .modal .comment-compose-main{grid-template-columns:32px minmax(0,1fr) 32px 38px;gap:6px}.app-shell:not(.x) .modal .comment-compose-main>.avatar{width:32px;height:32px}.app-shell:not(.x) .modal .comment-compose-main .emoji-btn{width:32px;height:32px}.app-shell:not(.x) .modal .comment-compose-main .send-button{width:38px;height:38px}.app-shell:not(.x) .modal .comment-compose-main textarea{font-size:16px}}
+
+/* Keep the comment composer and mention list readable when the mobile keyboard is open. */
+.app-shell:not(.x) .modal:has(.comment-dialog){display:flex;flex-direction:column;overflow:hidden}
+.app-shell:not(.x) .modal:has(.comment-dialog) .modal-head{flex:none}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-dialog{flex:1;min-height:0;max-height:none;width:100%}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-list{flex:1;min-height:0}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose{flex:none;width:100%;min-width:0;z-index:2}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose-main{grid-template-columns:36px minmax(0,1fr) 40px;width:100%;}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-replying>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-replying button{flex:none;width:auto;min-width:max-content;height:38px;padding:0 14px;white-space:nowrap;line-height:1;border:1px solid var(--gl-line);border-radius:999px;background:var(--gl-in);color:var(--gl-ink)}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose-main textarea{resize:none;overflow-y:auto;scrollbar-width:none}
+.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose-main textarea::-webkit-resizer{display:none}
+.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:5;display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;max-height:min(34dvh,260px);overflow-x:hidden;overflow-y:auto;box-sizing:border-box}
+.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions button{width:100%;min-width:0;display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;justify-content:start}
+.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions span{min-width:0;overflow:hidden}
+.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions b,.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+@media(max-width:600px){.app-shell:not(.x) .modal:has(.comment-dialog){height:min(88dvh,760px);max-height:88dvh;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}.app-shell:not(.x) .modal:has(.comment-dialog) .comment-dialog{min-height:0}.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose{padding-top:10px}.app-shell:not(.x) .modal:has(.comment-dialog) .comment-compose-main{grid-template-columns:32px minmax(0,1fr) 38px}.app-shell:not(.x) .modal:has(.comment-dialog) .mention-suggestions{max-height:min(32dvh,240px)}}
+
+/* Feed quick action for composing a post on mobile. */
+.mobile-create-post{display:none}
+@media(max-width:820px){.app-shell:not(.x) .mobile-create-post{position:fixed;right:clamp(24px,10vw,40px);bottom:calc(94px + env(safe-area-inset-bottom,0px));z-index:24;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:0;background:transparent;color:var(--gl-sub,#777);opacity:.84;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;-webkit-tap-highlight-color:transparent;transition:transform .16s ease,opacity .16s ease}.app-shell.dark:not(.x) .mobile-create-post{background:transparent;color:#a1a1aa;opacity:.88}.app-shell:not(.x) .mobile-create-post:active{transform:scale(.95);opacity:1}.app-shell:not(.x) .mobile-create-post:hover{background:transparent;opacity:.94}.app-shell.dark:not(.x) .mobile-create-post:hover{background:transparent;opacity:.96}.app-shell:not(.x) .mobile-create-post svg{width:30px;height:30px}}
+@media(max-width:380px){.app-shell:not(.x) .mobile-create-post{right:20px;width:48px;height:48px}.app-shell:not(.x) .mobile-create-post svg{width:28px;height:28px}}
+
+/* Keep the Create post form focused on composing. */
+.app-shell:not(.x) .modal:has(.post-image-picker) .modal-tools .emoji-btn,
+.app-shell:not(.x) .modal:has(.post-image-picker) .modal-foot>span:first-child{display:none}
+
+
+/* Multiple comment reactions and press-and-hold people summary. */
+.app-shell:not(.x) .modal .comment-reaction-control{position:relative;display:inline-flex;align-items:center}
+.app-shell:not(.x) .modal .comment-actions .comment-react-button{display:inline-flex;align-items:center;gap:5px;min-height:25px;padding:2px 5px;border-radius:999px;color:var(--gl-sub);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.app-shell:not(.x) .modal .comment-actions .comment-react-button.is-reacted{color:var(--gl-ink)}
+.app-shell:not(.x) .modal .comment-reaction-picker{position:absolute;z-index:8;left:0;bottom:calc(100% + 7px);display:flex;align-items:center;gap:4px;padding:7px 9px;border:1px solid var(--gl-line);border-radius:999px;background:var(--gl-card);box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.app-shell:not(.x) .modal .comment-reaction-picker button{display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:50%;font-size:21px;transition:transform .12s ease}
+.app-shell:not(.x) .modal .comment-reaction-picker button:hover{transform:scale(1.18);background:var(--gl-in)}
+.app-shell:not(.x) .modal .comment-reaction-summary{position:absolute;z-index:9;left:0;bottom:calc(100% + 7px);width:min(300px,calc(100vw - 70px));max-height:260px;overflow:hidden;padding:10px;border:1px solid var(--gl-line);border-radius:14px;background:var(--gl-card);box-shadow:0 12px 32px rgba(0,0,0,.28);color:var(--gl-ink)}
+.app-shell:not(.x) .modal .comment-reaction-summary-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:13px}
+.app-shell:not(.x) .modal .comment-reaction-summary-head button{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:var(--gl-in);color:var(--gl-ink);font-size:17px}
+.app-shell:not(.x) .modal .comment-reaction-counts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:7px}
+.app-shell:not(.x) .modal .comment-reaction-counts span{padding:4px 8px;border-radius:999px;background:var(--gl-in);font-size:12px}
+.app-shell:not(.x) .modal .comment-reaction-people{display:grid;gap:2px;max-height:175px;overflow-y:auto}
+.app-shell:not(.x) .modal .comment-reaction-people button{display:flex;align-items:center;gap:8px;min-width:0;padding:6px;border:0;border-radius:9px;background:transparent;color:var(--gl-ink);text-align:left;cursor:pointer}
+.app-shell:not(.x) .modal .comment-reaction-people button:hover{background:var(--gl-in)}
+.app-shell:not(.x) .modal .comment-reaction-people .avatar{width:28px;height:28px;flex:none}
+.app-shell:not(.x) .modal .comment-reaction-people b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+@media(max-width:600px){.app-shell:not(.x) .modal .comment-reaction-picker{gap:1px;padding:5px 6px}.app-shell:not(.x) .modal .comment-reaction-picker button{width:32px;height:32px;font-size:20px}}
+@media(max-width:820px){.app-shell:not(.x) .topbar.scroll-hidden{transform:translateY(-110%);opacity:0;pointer-events:none}.app-shell:not(.x) .mobile-create-post.scroll-hidden{transform:translateY(18px);opacity:0;pointer-events:none}}
+@media(max-width:820px){.app-shell:not(.x) .topbar{will-change:transform,opacity;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .28s cubic-bezier(.22,.61,.36,1),opacity .24s ease,box-shadow .18s ease}.app-shell:not(.x) .mobile-create-post{will-change:transform,opacity;transition:transform .28s cubic-bezier(.22,.61,.36,1),opacity .24s ease}}
