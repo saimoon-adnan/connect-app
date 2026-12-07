@@ -61,11 +61,11 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
   if (groupIds && groupIds.length === 0) return [];
   if (postIds && postIds.length === 0) return [];
   const supabase = createClient();
-  const build = (scopeGroups: boolean, includeImageUrls = true) => {
+  const build = (scopeGroups: boolean, includeImageUrls = true, includeHideLikeCount = true) => {
     let request = supabase
       .from("posts")
       .select(`
-      id, body, image_url, ${includeImageUrls ? "image_urls," : ""}tag, created_at, university_id, repost_of,
+      id, body, image_url, ${includeImageUrls ? "image_urls," : ""}${includeHideLikeCount ? "hide_like_count," : ""}tag, created_at, university_id, repost_of,
       author:profiles!posts_author_id_fkey(
         id, auth_user_id, display_name, headline, avatar_url,
         university:universities!profiles_university_id_fkey(name)
@@ -83,18 +83,19 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
     return request;
   };
   let includeImageUrls = true;
-  let { data, error } = await build(true, includeImageUrls);
-  if (error && /image_urls/i.test(error.message)) {
-    includeImageUrls = false;
-    ({ data, error } = await build(true, includeImageUrls));
-  }
-  if (error && !groupId && !groupIds && !postIds) {
-    ({ data, error } = await build(false, includeImageUrls));
-    if (error && includeImageUrls && /image_urls/i.test(error.message)) {
-      includeImageUrls = false;
-      ({ data, error } = await build(false, includeImageUrls));
+  let includeHideLikeCount = true;
+  const runBuild = async (scopeGroups: boolean) => {
+    let result = await build(scopeGroups, includeImageUrls, includeHideLikeCount);
+    for (let attempt = 0; result.error && attempt < 3; attempt += 1) {
+      if (includeHideLikeCount && /hide_like_count/i.test(result.error.message)) includeHideLikeCount = false;
+      else if (includeImageUrls && /image_urls/i.test(result.error.message)) includeImageUrls = false;
+      else break;
+      result = await build(scopeGroups, includeImageUrls, includeHideLikeCount);
     }
-  }
+    return result;
+  };
+  let { data, error } = await runBuild(true);
+  if (error && !groupId && !groupIds && !postIds) ({ data, error } = await runBuild(false));
   if (error) throw error;
 
   // Supabase's select parser cannot infer this interpolated select string's
@@ -105,6 +106,7 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
     body: string;
     image_url: string | null;
     image_urls?: string[] | null;
+    hide_like_count?: boolean | null;
     tag: string;
     created_at: string;
     university_id: string | null;
@@ -149,6 +151,7 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
       comments: relationCount(row.comments),
       tag: row.tag,
       university: row.university_id ?? undefined,
+      hideLikeCount: Boolean(row.hide_like_count),
       repostOf: undefined,
     };
   });
@@ -217,13 +220,19 @@ export async function fetchPublicProfile(profileId: string): Promise<PublicProfi
   const person: Person = { id: 0, profileId: profile.id, name: profile.display_name, role: profile.headline ?? "University member",
     school: university?.name ?? "CONNECT", avatar: profile.avatar_url ?? uniqueAvatarUrl(profile.display_name, 0),
     coverUrl: profile.cover_url ?? undefined, bio: profile.bio ?? "", isRegistered: Boolean(profile.auth_user_id) };
-  const { data: postsData, error: postsError } = await supabase.from("posts")
-    .select("id,body,image_url,image_urls,tag,created_at,university_id,likes:post_likes(count),comments(count)")
+  let postsResult = await supabase.from("posts")
+    .select("id,body,image_url,image_urls,hide_like_count,tag,created_at,university_id,likes:post_likes(count),comments(count)")
     .eq("author_id", profileId).order("created_at", { ascending: false }).limit(20);
+  if (postsResult.error && /hide_like_count/i.test(postsResult.error.message)) {
+    postsResult = await supabase.from("posts")
+      .select("id,body,image_url,image_urls,tag,created_at,university_id,likes:post_likes(count),comments(count)")
+      .eq("author_id", profileId).order("created_at", { ascending: false }).limit(20);
+  }
+  const { data: postsData, error: postsError } = postsResult;
   if (postsError) throw postsError;
   const posts: FeedPost[] = (postsData ?? []).map(row => ({ id: row.id, author: person, time: relativeTime(row.created_at), body: row.body,
     image: row.image_urls?.[0] ?? row.image_url ?? "", images: Array.isArray(row.image_urls) && row.image_urls.length ? row.image_urls : row.image_url ? [row.image_url] : [],
-    likes: relationCount(row.likes), comments: relationCount(row.comments), tag: row.tag, university: row.university_id ?? undefined }));
+    likes: relationCount(row.likes), comments: relationCount(row.comments), tag: row.tag, university: row.university_id ?? undefined, hideLikeCount: Boolean(row.hide_like_count) }));
   return { person, posts };
 }
 
@@ -638,7 +647,7 @@ export async function insertPost(authorId: string, body: string, universityId = 
   return data.id as string;
 }
 
-export async function updatePost(postId: string, body: string, imageUrls?: string[]) {
+export async function updatePost(postId: string, body: string, imageUrls?: string[], hideLikeCount?: boolean) {
   const supabase = createClient();
   let previousImages: string[] = [];
   if (imageUrls) {
@@ -651,13 +660,20 @@ export async function updatePost(postId: string, body: string, imageUrls?: strin
     if (readError) throw readError;
     previousImages = [...new Set([post?.image_url, ...(post?.image_urls ?? [])].filter((url): url is string => typeof url === "string" && url.length > 0))];
   }
-  const changes = imageUrls
-    ? { body, image_url: imageUrls[0] ?? null, image_urls: imageUrls, updated_at: new Date().toISOString() }
-    : { body, updated_at: new Date().toISOString() };
+  const changes: Record<string, unknown> = {
+    body,
+    updated_at: new Date().toISOString(),
+    ...(imageUrls ? { image_url: imageUrls[0] ?? null, image_urls: imageUrls } : {}),
+    ...(hideLikeCount !== undefined ? { hide_like_count: hideLikeCount } : {}),
+  };
   let { error } = await supabase.from("posts").update(changes).eq("id", postId);
-  if (error && imageUrls && /image_urls/i.test(error.message)) {
-    const fallback = await supabase.from("posts").update({ body, image_url: imageUrls[0] ?? null, updated_at: new Date().toISOString() }).eq("id", postId);
-    error = fallback.error;
+  if (error && /hide_like_count/i.test(error.message) && hideLikeCount !== undefined) {
+    delete changes.hide_like_count;
+    ({ error } = await supabase.from("posts").update(changes).eq("id", postId));
+  }
+  if (error && /image_urls/i.test(error.message) && imageUrls) {
+    delete changes.image_urls;
+    ({ error } = await supabase.from("posts").update(changes).eq("id", postId));
   }
   if (error) throw error;
   if (imageUrls) {
@@ -922,10 +938,40 @@ export async function setCommentReaction(commentId: string, profileId: string, r
   if (result.error) throw result.error;
 }
 
+export type PostReactionDetail = { profileId: string; reaction: string; person: Person };
+
+export async function fetchPostReactions(postId: string): Promise<PostReactionDetail[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase.from("post_likes").select("profile_id,reaction,created_at")
+    .eq("post_id", postId).order("created_at", { ascending: false });
+  if (error) throw error;
+  const rows = data ?? [];
+  const ids = [...new Set(rows.map(row => row.profile_id as string))];
+  if (!ids.length) return [];
+  const { data: profiles, error: profilesError } = await supabase.from("profiles")
+    .select("id,display_name,headline,avatar_url,university:universities!profiles_university_id_fkey(name)").in("id", ids);
+  if (profilesError) throw profilesError;
+  const byId = new Map((profiles ?? []).map(profile => [profile.id as string, profile]));
+  return rows.flatMap((row, index) => {
+    const profile = byId.get(row.profile_id as string);
+    if (!profile) return [];
+    const university = Array.isArray(profile.university) ? profile.university[0] : profile.university;
+    const name = profile.display_name as string;
+    return [{ profileId: profile.id as string, reaction: (row.reaction as string) || "like",
+      person: { id: index, profileId: profile.id as string, name, role: (profile.headline as string | null) ?? "Community member",
+        school: university?.name ?? "CONNECT", avatar: (profile.avatar_url as string | null) ?? uniqueAvatarUrl(name, index) } }];
+  });
+}
+
+export async function setPostReaction(postId: string, profileId: string, reaction: string) {
+  const { error } = await createClient().from("post_likes")
+    .upsert({ post_id: postId, profile_id: profileId, reaction }, { onConflict: "post_id,profile_id" });
+  if (error) throw error;
+}
 export async function setPostLike(postId: string, profileId: string, liked: boolean) {
   const supabase = createClient();
   const result = liked
-    ? await supabase.from("post_likes").insert({ post_id: postId, profile_id: profileId })
+    ? await supabase.from("post_likes").upsert({ post_id: postId, profile_id: profileId, reaction: "like" }, { onConflict: "post_id,profile_id" })
     : await supabase.from("post_likes").delete().eq("post_id", postId).eq("profile_id", profileId);
   if (result.error && !(liked && result.error.code === "23505")) throw result.error;
 }

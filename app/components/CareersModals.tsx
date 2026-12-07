@@ -4,7 +4,6 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { BadgeCheck, Bell, Check, Copy, FileText, Flag, LoaderCircle, Mail, Megaphone, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { Person } from "../../data/mock";
-import MediaImage from "./MediaImage";
 import {
   EXPERIENCE_LEVELS, OPPORTUNITY_TYPES, OpportunityAlert, OpportunityApplicant, OpportunityInput, OpportunityItem, REPORT_REASONS, WORK_MODES,
   fetchOpportunityApplicants, fetchReferralCandidates, getApplicationCvUrl, setApplicationStatus, submitReport,
@@ -188,7 +187,7 @@ export function ApplicantsModal({ item, onClose, onMessage, notify }: { item: Op
         <div className="career-applicants">
           {rows.map(row => (
             <div className="career-applicant" key={row.id}>
-              <MediaImage className="avatar sm" src={row.avatar} alt="" />
+              <img className="avatar sm" src={row.avatar} alt="" />
               <span className="grow"><b>{row.name}</b><small>{[row.headline, row.department].filter(Boolean).join(" · ") || "CONNECT member"} · {new Date(row.createdAt).toLocaleDateString("en", { day: "numeric", month: "short" })}</small></span>
               <span className="career-applicant-actions">
                 <select value={row.status} onChange={e => changeStatus(row, e.target.value)} aria-label={`Status for ${row.name}`}>
@@ -259,7 +258,7 @@ export function ReferralModal({ item, universityId, profileId, onClose, onMessag
         <div className="career-applicants">
           {people.map(person => (
             <div className="career-applicant" key={person.profileId}>
-              <MediaImage className="avatar sm" src={person.avatar} alt="" />
+              <img className="avatar sm" src={person.avatar} alt="" />
               <span className="grow"><b>{person.name}</b><small>{person.tag === "Alumni" ? "Alumni · " : ""}{person.role}</small></span>
               <span className="career-applicant-actions"><button className="button button-light" onClick={() => onMessage(person)}><Mail size={14} />Message</button></span>
             </div>

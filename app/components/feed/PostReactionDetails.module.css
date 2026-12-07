@@ -1,0 +1,21 @@
+.backdrop{position:fixed;inset:0;z-index:180;display:grid;place-items:center;padding:18px;background:rgba(0,0,0,.56);backdrop-filter:blur(8px)}
+.dialog{width:min(440px,100%);max-height:min(78dvh,620px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--gl-line,rgba(128,128,128,.25));border-radius:24px;background:var(--gl-card,#202126);color:var(--gl-ink,#f5f5f6);box-shadow:0 20px 60px rgba(0,0,0,.32)}
+.header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 20px 14px;border-bottom:1px solid var(--gl-line,rgba(128,128,128,.2))}
+.eyebrow{color:var(--gl-sub,#92929a);font-size:10px;font-weight:700;letter-spacing:.13em}
+.header h2{margin:4px 0 0;font-size:21px;line-height:1.2}
+.header h2 small{margin-left:6px;color:var(--gl-sub,#92929a);font-size:14px;font-weight:500}
+.close{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--gl-line,rgba(128,128,128,.2));border-radius:50%;background:var(--gl-in,rgba(128,128,128,.08));color:inherit}
+.summary{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--gl-line,rgba(128,128,128,.16))}
+.summary button{padding:6px 10px;border:1px solid transparent;border-radius:999px;background:var(--gl-in,rgba(128,128,128,.1));color:inherit;font-size:13px;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.summary button:hover{transform:translateY(-1px)}
+.summary button[aria-pressed="true"]{border-color:var(--gl-ink,rgba(255,255,255,.55));background:var(--gl-line,rgba(128,128,128,.2))}
+.people{overflow:auto;padding:8px 10px}
+.person{width:100%;display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;text-align:left;color:inherit}
+.person:hover{background:var(--gl-in,rgba(128,128,128,.1))}
+.person img{width:42px;height:42px;flex:none;object-fit:cover;border-radius:50%;background:var(--gl-line,rgba(128,128,128,.2))}
+.copy{display:grid;gap:3px;flex:1;min-width:0}
+.copy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gl-sub,#92929a);font-size:12px}
+.reaction{font-size:19px}
+.empty{margin:0;padding:28px 12px;text-align:center;color:var(--gl-sub,#92929a)}
+@media(max-width:600px){.backdrop{align-items:end;padding:0}.dialog{width:100%;max-height:80dvh;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}}

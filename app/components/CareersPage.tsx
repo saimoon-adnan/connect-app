@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, CalendarClock, Check, Clock3, Eye, ExternalLink, Flag, Handshake, Mail, MapPin, Pencil, Plus, Search, Send, Share2, SlidersHorizontal, Trash2, Users, X } from "lucide-react";
 import { Person } from "../../data/mock";
-import MediaImage from "./MediaImage";
 import {
   EXPERIENCE_LEVELS, NUB_UNIVERSITY_ID, OPPORTUNITY_TYPES, OpportunityAlert, OpportunityInput, OpportunityItem, WORK_MODES,
   createOpportunity, createOpportunityAlert, deleteOpportunity, deleteOpportunityAlert, fetchApplicationCounts, fetchMyAlerts, fetchMyApplicationStatuses,
@@ -349,7 +348,7 @@ export default function CareersPage({ authenticated, profileId, universityId, un
         )}
         {item.poster && (
           <div className="career-poster">
-            <MediaImage className="avatar sm" src={item.poster.avatar} alt="" />
+            <img className="avatar sm" src={item.poster.avatar} alt="" />
             <span><b>{item.poster.name}{item.posterVerified && <VerifiedBadge size={14} />}</b><small>Posted by · {item.poster.role}</small></span>
           </div>
         )}

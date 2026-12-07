@@ -1,0 +1,26 @@
+.media{border-radius:26px;overflow:hidden;margin:0 0 12px;background:var(--gl-in,rgba(128,128,128,.1));border:1px solid var(--gl-line,transparent)}
+.singlePhoto{display:block;width:100%;padding:0;border:0;background:transparent}
+.photo{display:block;width:100%;height:auto;max-width:100%}
+.mediaGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:6px;overflow:visible;background:transparent;border:0;border-radius:0}
+.mediaGridTwo{grid-template-columns:repeat(2,minmax(0,1fr))}
+.photoTile{position:relative;display:block;align-self:center;min-width:0;width:100%;aspect-ratio:auto;padding:0;overflow:hidden;border:0;border-radius:16px;background:var(--gl-in,rgba(128,128,128,.1));cursor:pointer}
+.photoTileImage{display:block;width:100%;height:auto;object-fit:contain;object-position:center}
+.morePhotos{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);color:#fff;font-size:24px;font-weight:700}
+.selectedPhoto{position:relative;flex:none;width:72px;height:72px;border-radius:12px;overflow:hidden}
+.selectedPhotoImage{display:block;width:100%;height:100%;object-fit:contain;background:var(--gl-in,rgba(128,128,128,.1))}
+.removeSelectedPhoto{position:absolute;right:4px;top:4px;width:24px;height:24px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.7);color:#fff}
+.viewerBackdrop{position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:18px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px)}
+.viewer{width:min(720px,100%);max-height:88dvh;display:flex;flex-direction:column;overflow:hidden;padding:18px;border:1px solid var(--gl-line,rgba(255,255,255,.2));border-radius:24px;background:var(--gl-card,#222);color:var(--gl-ink,inherit)}
+.viewerHeader{display:flex;align-items:center;justify-content:space-between;flex:none;padding-bottom:12px;border-bottom:1px solid var(--gl-line,rgba(128,128,128,.2))}
+.viewerGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px;overflow:auto;padding-top:12px}
+.viewerImage{display:block;align-self:start;width:100%;height:auto;aspect-ratio:auto;object-fit:contain;border-radius:12px;background:transparent}
+:global(.app-shell .modal .repost-original-preview) .media{margin:10px 0 0;border-radius:12px}
+:global(.app-shell .modal .repost-original-preview) .mediaGrid{gap:4px}
+:global(.app-shell .modal .repost-original-preview) .photoTile{border-radius:8px}
+:global(.app-shell .modal .repost-original-preview) .photoTileImage{max-height:min(34dvh,250px);object-fit:contain}
+@media(max-width:600px){.viewerBackdrop{padding:0;align-items:end}.viewer{width:100%;max-height:88dvh;border-radius:20px 20px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom,0px))}.mediaGrid{gap:4px}.photoTile{border-radius:12px}.viewerGrid{gap:7px}}.uploadStatus{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--gl-line,rgba(128,128,128,.22));border-radius:14px;background:var(--gl-in,rgba(128,128,128,.06));color:var(--gl-ink,inherit);font-size:13px}
+.uploadStatusLabel{display:flex;align-items:center;gap:8px}
+.uploadSpinner{flex:none;animation:postUploadSpin .9s linear infinite;color:var(--gl-sub,#999)}
+.uploadTrack{height:4px;overflow:hidden;border-radius:999px;background:var(--gl-line,rgba(128,128,128,.18))}
+.uploadProgress{display:block;height:100%;border-radius:inherit;background:var(--gl-ink, currentColor);transition:width .22s ease}
+@keyframes postUploadSpin{to{transform:rotate(360deg)}}
