@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: "CONNECT",
   webDir: "out",
   server: {
-    url: "https://connect-app-woad.vercel.app",
+    url: "https://connect-app-version.netlify.app",
     cleartext: false,
   },
 };
