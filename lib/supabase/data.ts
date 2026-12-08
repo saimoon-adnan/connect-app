@@ -233,7 +233,8 @@ export async function fetchPublicProfile(profileId: string): Promise<PublicProfi
   }
   const { data: postsData, error: postsError } = postsResult;
   if (postsError) throw postsError;
-  const posts: FeedPost[] = (postsData ?? []).map(row => ({ id: row.id, author: person, time: relativeTime(row.created_at), body: row.body,
+  type PublicProfilePostRow = { id: string; body: string; image_url: string | null; image_urls?: string[] | null; hide_like_count?: boolean | null; tag: string; created_at: string; university_id: string | null; likes: unknown; comments: unknown };
+  const posts: FeedPost[] = (postsData ?? []).map((row: PublicProfilePostRow) => ({ id: row.id, author: person, time: relativeTime(row.created_at), body: row.body,
     image: row.image_urls?.[0] ?? row.image_url ?? "", images: Array.isArray(row.image_urls) && row.image_urls.length ? row.image_urls : row.image_url ? [row.image_url] : [],
     likes: relationCount(row.likes), comments: relationCount(row.comments), tag: row.tag, university: row.university_id ?? undefined, hideLikeCount: Boolean(row.hide_like_count) }));
   return { person, posts };
