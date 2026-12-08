@@ -62,8 +62,11 @@ export async function fetchPosts(universityId?: string, groupId?: string, groupI
   if (postIds && postIds.length === 0) return [];
   const supabase = createClient();
   const build = (scopeGroups: boolean, includeImageUrls = true, includeHideLikeCount = true) => {
-    let request = supabase
-      .from("posts")
+    // This query deliberately changes its selected columns for older deployed schemas.
+    // Let the explicit FeedPostRow mapping below describe its result instead of asking
+    // Supabase's generated select parser to expand every dynamic column combination.
+    const postsTable = supabase.from("posts") as any;
+    let request = postsTable
       .select(`
       id, body, image_url, ${includeImageUrls ? "image_urls," : ""}${includeHideLikeCount ? "hide_like_count," : ""}tag, created_at, university_id, repost_of,
       author:profiles!posts_author_id_fkey(
@@ -220,7 +223,7 @@ export async function fetchPublicProfile(profileId: string): Promise<PublicProfi
   const person: Person = { id: 0, profileId: profile.id, name: profile.display_name, role: profile.headline ?? "University member",
     school: university?.name ?? "CONNECT", avatar: profile.avatar_url ?? uniqueAvatarUrl(profile.display_name, 0),
     coverUrl: profile.cover_url ?? undefined, bio: profile.bio ?? "", isRegistered: Boolean(profile.auth_user_id) };
-  let postsResult = await supabase.from("posts")
+  let postsResult: any = await supabase.from("posts")
     .select("id,body,image_url,image_urls,hide_like_count,tag,created_at,university_id,likes:post_likes(count),comments(count)")
     .eq("author_id", profileId).order("created_at", { ascending: false }).limit(20);
   if (postsResult.error && /hide_like_count/i.test(postsResult.error.message)) {
